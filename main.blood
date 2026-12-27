@@ -1,0 +1,92 @@
+namespace alexandria
+
+priv fn usage() -> str {
+    "Usage: ./alexandria status | sync | search 'question' | lexical 'question' | related MESSAGE_ID | context MESSAGE_ID\n"
+}
+
+priv fn more(result: str, batches: u64) -> bool {
+    batches < 8 && result.trim() == "full"
+}
+
+priv fn run(action: str, value: str) -> str needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command(".venv/bin/python")
+    std.sys.arg(mut cmd, "adapters/transport.py")
+    std.sys.arg(mut cmd, action)
+    std.sys.arg(mut cmd, value)
+    std.sys.timeout(mut cmd, 240000000000)
+    let out = std.sys.Process.run(cmd)?
+    if !out.stderr.is_empty() { std.sys.Stdio.eprintln(out.stderr.trim()) }
+    out.stdout
+}
+
+priv fn dispatch(action: str, args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, InvalidRow } {
+    if args.len() <= 1 && (action == "--help" || action == "-h" || action == "help") {
+        std.sys.Stdio.write_out(usage())?
+    } else if args.len() <= 1 && action == "status" {
+        std.sys.Stdio.write_out(run("status", "")?)?
+    } else if args.len() == 1 && action == "sync" {
+        let batches = 0u64
+        loop {
+            let result = run("batch", "256")?
+            std.sys.Stdio.write_out(result)?
+            batches += 1
+            if !more(result, batches) { break }
+        }
+    } else if args.len() == 2 && (action == "search" || action == "lexical" || action == "related" || action == "context") {
+        let value = args[1].trim()
+        if (action == "related" || action == "context") && snowflake(value) == 0 {
+            std.sys.Stdio.eprintln("Provide a decimal Discord message ID, e.g. ./alexandria $action 123456789012345678")
+            return 2
+        }
+        if value.is_empty() || std.text.char_count(value) > 400 {
+            std.sys.Stdio.eprintln("Provide a search question of 1 to 400 characters.")
+            return 2
+        }
+        let rows = run(action, value)?
+        if action == "context" {
+            std.sys.Stdio.write_out(render_context(rows, value)?)?
+        } else {
+            std.sys.Stdio.write_out(render(fuse(rows)?))?
+        }
+    } else {
+        std.sys.Stdio.eprintln(usage().trim())
+        return 2
+    }
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Process } {
+    let args = std.os.args()
+    let action = args.get(0) ?? "status"
+    try {
+        dispatch(action, args)?
+    } catch {
+        InvalidRow { line } => {
+            std.sys.Stdio.eprintln("Invalid result on line $line. Check the seven-column TSV output of adapters/transport.py.")
+            1
+        },
+        std.sys.Nonzero { output } => {
+            let detail = output.stderr.trim()
+            std.sys.Stdio.eprintln("Alexandria $action failed. $detail")
+            if action == "search" {
+                std.sys.Stdio.eprintln("To search without the encoder, use ./alexandria lexical 'question'.")
+            }
+            1
+        },
+        std.sys.IoError { kind, path } => {
+            if kind is .TimedOut {
+                std.sys.Stdio.eprintln("Alexandria $action timed out after 240 seconds. Check the transport connection.")
+            } else {
+                std.sys.Stdio.eprintln("Alexandria $action I/O error at '$path'. Run from the project root with .venv/bin/python installed.")
+            }
+            1
+        },
+    }
+}
+
+test "bounded catch up" {
+    assert more("full\n", 1)
+    assert !more("full", 8)
+    assert !more("busy", 1)
+    assert !more("caught up", 1)
+}
