@@ -1,12 +1,12 @@
 # Contributing to Alexandria
 
-Start with the [three-message example](examples/discord/README.md). It works without a database, model, or Discord account.
+Start with the [team development guide](docs/getting-started.md). The tests and [three-message example](examples/discord/README.md) run offline. Use them for changes that don't require access to the Purdue Hackers Discord history.
 
 ## Map of the code
 
 - `apps/` contains the command line, HTTP server and one-shot indexing worker.
 - `pkg/` contains shared Blood libraries. Add reusable logic here and keep the entry points small.
-- `migrations/` defines the database. Include a migration plan for existing installations when changing a table.
+- `migrations/` defines the database. When changing a table, explain how we'll migrate the data already in PlanetScale.
 - `deploy/` contains platform integrations and installation scripts.
 - `benchmarks/` contains executable evaluation code and synthetic fixtures. `research/` records the evidence for design decisions.
 
