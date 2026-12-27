@@ -1,0 +1,84 @@
+namespace storage
+
+pub struct Error { message: str }
+
+// Keep the session (and any advisory lock) alive until close, including on failure.
+pub linear struct Db { priv handle: u64 }
+
+pub extern service Pg {
+    priv fn load() -> i32 = "alex_pg_load"
+    priv fn connect(url: [u8]) -> u64 = "alex_pg_connect"
+    priv fn finish(handle: u64) = "alex_pg_finish"
+    priv fn exec(handle: u64, input: [u8], count: u64, mut state: [u8]) -> u64 = "alex_pg_exec"
+    priv fn rows(result: u64) -> u64 = "alex_pg_rows"
+    priv fn cols(result: u64) -> u64 = "alex_pg_cols"
+    priv fn field(result: u64, row: u64, col: u64, mut dest: [u8]) -> u64 = "alex_pg_field"
+    priv fn clear(result: u64) = "alex_pg_clear"
+}
+
+// libpq text parameters are NUL-terminated. Never silently truncate a value.
+priv fn append(mut input: std.bytes.Bytes, value: str) fails { Error } {
+    if std.bytes.find_byte(value, 0, value.len(), 0) != value.len() {
+        fail Error { message: "PostgreSQL text cannot contain a zero byte." }
+    }
+    input.push_str(value)
+    input.push_byte(0)
+}
+
+pub fn open(url: str) -> Db needs { Pg } fails { Error } {
+    if !url.starts_with("postgresql://") && !url.starts_with("postgres://") {
+        fail Error { message: "Set ALEXANDRIA_DATABASE_URL to a PostgreSQL connection URL." }
+    }
+    let input = std.bytes.Bytes.new()
+    append(mut input, url)?
+    if Pg.load() != 1 { fail Error { message: "Install libpq to connect to PostgreSQL." } }
+    let handle = Pg.connect(input)
+    if handle == 0 { fail Error { message: "PostgreSQL connection failed. Check the URL, network and TLS certificates." } }
+    Db { handle }
+}
+
+pub fn close(move db: Db) needs { Pg } {
+    let Db { handle } = move db
+    Pg.finish(handle)
+}
+
+priv fn parameters(sql: str, args: Vec<str>) -> std.bytes.Bytes fails { Error } {
+    if args.len() > 65535 { fail Error { message: "Too many PostgreSQL parameters." } }
+    let input = std.bytes.Bytes.new()
+    append(mut input, sql)?
+    for value in args { append(mut input, value)? }
+    move input
+}
+
+// NULL and empty text both read as "". The SQL caller can use IS NULL when needed.
+pub fn query(db: Db, sql: str, args: Vec<str>) -> Vec<Vec<str>> needs { Pg } fails { Error } {
+    let input = parameters(sql, args)?
+    let state = [0u8; 5]
+    let result = Pg.exec(db.handle, input, args.len(), mut state)
+    if result == 0 {
+        if state[0] == 0 { fail Error { message: "PostgreSQL query failed." } }
+        let code = std.bytes.to_str(state) ?? "unknown"
+        fail Error { message: "PostgreSQL query failed (SQLSTATE $code)." }
+    }
+    defer Pg.clear(result)
+    let rows = Pg.rows(result)
+    let cols = Pg.cols(result)
+    let output = Vec.with_capacity<Vec<str>>(rows)
+    let buffer = std.bytes.Bytes.zeroed(128)
+    for i in 0..rows {
+        let row = Vec.with_capacity<str>(cols)
+        for j in 0..cols {
+            let size = Pg.field(result, i, j, mut buffer.slice_mut(0, buffer.len()))
+            if size > buffer.len() {
+                buffer.resize(size, 0)
+                let _ = Pg.field(result, i, j, mut buffer.slice_mut(0, size))
+            }
+            let text = try { buffer.to_str_range(0, size)? } catch {
+                std.Malformed { .. } => fail Error { message: "Invalid UTF-8 from PostgreSQL." }
+            }
+            row.push(move text)
+        }
+        output.push(move row)
+    }
+    move output
+}

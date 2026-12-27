@@ -1,0 +1,99 @@
+namespace server
+
+priv const TIMEOUT_NS: u64 = 5000000000
+priv const HEADER_LIMIT: u64 = 8192
+
+priv fn ready(mut poll: std.sys.Poller, deadline: u64) needs { std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let events = Vec.new<std.sys.PollEvent>()
+    loop {
+        let now = std.sys.Clock.now()
+        if now >= deadline { fail std.sys.io(.TimedOut, "") }
+        if std.sys.Poll.wait(mut poll, mut events, .Some(deadline - now))? > 0 { return }
+    }
+}
+
+priv fn request(fd: std.os.Fd, mut poll: std.sys.Poller, token: str) -> Response needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Process, std.sys.Env, std.sys.Fs, storage.Pg } fails { std.sys.IoError, Response } {
+    let deadline = std.sys.Clock.now() + TIMEOUT_NS
+    let data = std.bytes.Bytes.new()
+    let end = 0u64
+    loop {
+        if data.len() >= HEADER_LIMIT {
+            fail reject("431 Request Header Fields Too Large", "Headers exceed 8192 bytes")
+        }
+        ready(mut poll, deadline)?
+        let start = if data.len() > 3 { data.len() - 3 } else { 0u64 }
+        let limit = HEADER_LIMIT - data.len()
+        if std.sys.Net.recv_upto(fd, mut data, limit)? == 0 { fail bad_request() }
+        end = std.bytes.find(data, start, data.len(), "\r\n\r\n")
+        if end < data.len() { break }
+    }
+    let head = std.text.from_utf8_slice(data.view_of()[0..end]) ?? ""
+    if head == "GET /health HTTP/1.1" || head.starts_with("GET /health HTTP/1.1\r\n") {
+        return Response { status: "200 OK", body: r#"{"ok":true}"# }
+    }
+    let offset = end + 4
+    let total = offset + search_length(head, token)?
+    if data.len() > total { fail bad_request() }
+    while data.len() < total {
+        ready(mut poll, deadline)?
+        let left = total - data.len()
+        if std.sys.Net.recv_upto(fd, mut data, left)? == 0 { fail bad_request() }
+    }
+    search(parse_query(data.view_of()[offset..total])?)
+}
+
+priv fn handle(fd: std.os.Fd, token: str) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Process, std.sys.Env, std.sys.Fs, storage.Pg } fails { std.sys.IoError } {
+    std.sys.Net.set_nonblocking(fd, true)?
+    let poll = std.sys.Poll.open()?
+    defer std.sys.Poll.close(mut poll)?
+    let id = std.sys.Token { raw: 1 }
+    std.sys.Poll.register_fd(mut poll, fd.borrow(), id, std.sys.Interest.of(.Readable))?
+    let response = try {
+        request(fd, mut poll, token)?
+    } catch {
+        Response { status, body } => Response { status, body },
+        std.sys.IoError { kind: .TimedOut, .. } => reject("408 Request Timeout", "Read timed out"),
+        _ => ?,
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str("HTTP/1.1 ${response.status}\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\n")
+    if response.status == "401 Unauthorized" { out.push_str("WWW-Authenticate: Bearer\r\n") }
+    out.push_str("Content-Length: ${response.body.len()}\r\n\r\n")
+    out.push_str(response.body)
+    std.sys.Poll.modify_fd(mut poll, fd.borrow(), id, std.sys.Interest.of(.Writable))?
+    let deadline = std.sys.Clock.now() + TIMEOUT_NS
+    let sent = 0u64
+    while sent < out.len() {
+        ready(mut poll, deadline)?
+        let n = std.sys.Net.send_from(fd, out, sent)?
+        if n == 0 { return }
+        sent += n
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let token = std.sys.Env.var("ALEXANDRIA_API_TOKEN") ?? ""
+    if !valid_token(token) {
+        std.sys.Stdio.eprintln("Set ALEXANDRIA_API_TOKEN to a nonempty printable ASCII token without spaces.")
+        return 2
+    }
+    let port = std.num.parse_u64(std.sys.Env.var("ALEXANDRIA_PORT") ?? "8787") ?? 0
+    if port == 0 || port > 65535 {
+        std.sys.Stdio.eprintln("ALEXANDRIA_PORT must be between 1 and 65535.")
+        return 2
+    }
+    let addr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port: port.to_u16() }
+    let listener = std.sys.Net.listen(addr, std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    std.sys.Stdio.eprintln("Alexandria listening on http://127.0.0.1:$port")
+    provide { storage.Pg } {
+        while true {
+            let fd = std.sys.Net.accept(listener)?
+            defer std.sys.Net.close_quiet(move fd)
+            if (try handle(fd, token)).is_err() {
+                std.sys.Stdio.eprintln("Alexandria client I/O failed.")
+            }
+        }
+    }
+    0
+}

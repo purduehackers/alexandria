@@ -1,0 +1,13 @@
+Package {
+    name: "engine"
+    deps: [
+        Dep { name: "storage", allow_ffi: true }
+        Dep { name: "core" }
+        Dep { name: "embeddings", caps: [.Env, .Process] }
+        Dep { name: "retrieval" }
+        Dep { name: "reasoning" }
+        Dep { name: "ingestion" }
+        Dep { name: "answering" }
+        Dep { name: "conversations" }
+    ]
+}

@@ -1,0 +1,57 @@
+namespace engine
+
+pub struct Error { message: str }
+
+priv fn gather(db: storage.Db, question: str, guild: str, cfg: Map<str,str>) -> str needs { storage.Pg, std.sys.Process, std.sys.Env } fails { embeddings.Error, retrieval.Error, answering.InvalidRow } {
+    let state = reasoning.start(question)
+    while reasoning.next(state) is .Some(query) {
+        // One semantic search, followed by inexpensive keyword probes.
+        let first = query == question.trim()
+        let vector = if first { embeddings.encode(cfg, [query.clone()], "query")?[0].clone() } else { "" }
+        let action = if first { "search" } else { "lexical" }
+        let rows = retrieval.search(db, retrieval.Request { action, value: query.clone(), guild: guild.clone(), vector: move vector })?
+        reasoning.record(mut state, answering.ranked(rows)?)
+    }
+    reasoning.report(state)
+}
+
+pub fn execute(action: str, value: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs, storage.Pg } fails { Error } {
+    let cfg = core.settings()
+    try {
+        let db = storage.open(cfg.get("ALEXANDRIA_DATABASE_URL") ?? "")?
+        defer storage.close(move db)
+        if action == "status" || action == "sync" || action == "search" || action == "related" || action == "discover" {
+            check_space(db)?
+        }
+        if action == "status" { return inventory(db)? }
+        if action == "sync" { return index_missing(db, cfg)? }
+        let guild = cfg.get("ALEXANDRIA_GUILD_ID") ?? ""
+        if answering.snowflake(guild) == 0 { fail Error { message: "Set ALEXANDRIA_GUILD_ID to your Discord server ID." } }
+        if value.trim().is_empty() || std.text.char_count(value) > 400 { fail Error { message: "Supply 1 to 400 characters." } }
+        if action == "discover" { return gather(db, value, guild, cfg)? }
+        let vector = if action == "search" { embeddings.encode(cfg, [value.clone()], "query")?[0].clone() } else { "" }
+        let rows = retrieval.search(db, retrieval.Request { action: action.clone(), value: value.clone(), guild: move guild, vector: move vector })?
+        if action == "context" { return conversations.render_context(rows, value)? }
+        answering.results(rows)?
+    } catch {
+        storage.Error { message } => fail Error { message },
+        embeddings.Error { message } => fail Error { message },
+        retrieval.Error { message } => fail Error { message },
+        answering.InvalidRow { line } => fail Error { message: "Invalid source at row $line." },
+        _ => ?,
+    }
+}
+
+pub fn import_file(channel: str, name: str, file: str) -> str needs { std.sys.Env, std.sys.Fs, storage.Pg } fails { Error } {
+    let cfg = core.settings()
+    try {
+        let data = std.sys.Fs.read_text(file)?
+        let db = storage.open(cfg.get("ALEXANDRIA_DATABASE_URL") ?? "")?
+        defer storage.close(move db)
+        ingestion.ingest(db, data, channel, name)?
+    } catch {
+        storage.Error { message } => fail Error { message },
+        ingestion.Error { message } => fail Error { message },
+        _ => fail Error { message: "Cannot read the supplied JSON file as UTF-8." },
+    }
+}

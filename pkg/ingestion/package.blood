@@ -1,0 +1,7 @@
+Package {
+    name: "ingestion"
+    deps: [
+        Dep { name: "storage", allow_ffi: true }
+        Dep { name: "discord" }
+    ]
+}

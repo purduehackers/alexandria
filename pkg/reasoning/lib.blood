@@ -1,0 +1,242 @@
+namespace reasoning
+
+// The caller runs each search. Only the original question and excerpts already
+// returned by that caller can influence another search.
+pub struct State {
+    priv question: str
+    priv terms: Vec<str>
+    priv queries: Vec<str> = []
+    priv sources: Vec<Source> = []
+    priv rejected: u64 = 0
+    priv added: u64 = 0
+}
+
+priv struct Source {
+    id: str
+    url: str
+    day: str
+    excerpt: str
+    words: Vec<str>
+    round: u64
+    lead_only: bool
+}
+
+// Exclude links and Discord mentions from the vocabulary. Preserve the
+// original wording in each citation, including link-only leads.
+priv fn words(text: str) -> Vec<str> {
+    let output: Vec<str> = []
+    let stop = " a an and are as at be by can could did do does for from get had has have how i in is it its last me my of on or our please s should so that the their they this to us was we were what when where which who why will with would you your "
+    for chunk in std.text.split_whitespace(std.text.lower(text)) {
+        if chunk.contains("://") || chunk.starts_with("<@") || chunk.starts_with("<#") || chunk.starts_with("www.") { continue }
+        let word = ""
+        for c in "$chunk ".chars() {
+            if std.text.is_alphanumeric(c) {
+                word.push_scalar(c)
+                continue
+            }
+            if !word.is_empty() && word.len() <= 80 && !stop.contains(" $word ") && !output.contains(word) {
+                output.push(word.clone())
+            }
+            word.clear()
+        }
+    }
+    output
+}
+
+pub fn start(question: str) -> State {
+    State { question: question.trim(), terms: words(question) }
+}
+
+priv fn valid_id(raw: str) -> bool {
+    let id = std.num.parse_u64(raw) ?? 0
+    id > 0 && id <= std.i64.MAX.to_u64() && raw == "$id"
+}
+
+priv fn parse(row: str, round: u64) -> Option<Source> {
+    let fields = row.split("\t")
+    if fields.len() != 5 || !valid_id(fields[0]) || !valid_id(fields[1]) || !valid_id(fields[2]) { return .None }
+    let day = fields[3]
+    let text = fields[4]
+    if day.len() != 10 || (try std.time.parse_date(day)).is_err() || text.trim().is_empty() { return .None }
+    for c in text.chars() {
+        if c < 32 || (c >= 127 && c <= 159) { return .None }
+    }
+    let tokens = words(text)
+    let lead_only = tokens.is_empty() || text.trim().ends_with("?") || text.trim() == "[no text]"
+    .Some(Source {
+        id: fields[0].clone()
+        url: "https://discord.com/channels/${fields[2]}/${fields[1]}/${fields[0]}"
+        day: day.clone()
+        excerpt: text.clone()
+        words: move tokens
+        round
+        lead_only
+    })
+}
+
+// Require two distinct messages linking a term to the subject before
+// retiring it. A repeated paste or a question is still visible as a lead.
+priv fn witnesses(state: State, term: str, anchor: str) -> Vec<str> {
+    let refs: Vec<str> = []
+    let seen = Set.new<str>()
+    for i in 0..state.sources.len() {
+        let source = state.sources[i]
+        if source.lead_only || !source.words.contains(term) { continue }
+        if !anchor.is_empty() && !source.words.contains(anchor) { continue }
+        if seen.insert(std.text.lower(source.excerpt.trim())) {
+            refs.push("[${i + 1}]")
+            if refs.len() == 2 { break }
+        }
+    }
+    refs
+}
+
+// Prefer the earliest question term that actually occurred. With no hits,
+// try the longest term first to narrow a multi-part question.
+priv fn subject(state: State) -> str {
+    let best = ""
+    for term in state.terms {
+        if !witnesses(state, term, "").is_empty() { return term.clone() }
+        if term.len() > best.len() { best = term.clone() }
+    }
+    best
+}
+
+priv fn weakest(state: State, anchor: str) -> str {
+    let gap = ""
+    let best = 2u64
+    for term in state.terms {
+        let count = witnesses(state, term, anchor).len()
+        if count < best || (count == best && count < 2 && gap == anchor) {
+            best = count
+            gap = term.clone()
+        }
+    }
+    gap
+}
+
+// Learn vocabulary only from distinct original texts sharing the subject.
+// Count once per message and resolve ties in retrieval order.
+priv fn feedback(state: State, anchor: str) -> str {
+    let counts = Map.new<str, u64>()
+    let seen = Set.new<str>()
+    for source in state.sources {
+        if source.lead_only || !source.words.contains(anchor) || !seen.insert(std.text.lower(source.excerpt.trim())) { continue }
+        for word in source.words {
+            if word.len() < 4 || word.len() > 40 || state.terms.contains(word) { continue }
+            let count = counts.get(word) ?? 0
+            counts.insert(word.clone(), count + 1)
+        }
+    }
+    let best = 1u64
+    let lead = ""
+    for word in counts.keys_view() {
+        let count = counts.get(word) ?? 0
+        if count > best {
+            lead = word.clone()
+            best = count
+        }
+    }
+    lead
+}
+
+priv fn stop(state: State) -> str {
+    if state.question.is_empty() { return "Empty question." }
+    if state.queries.is_empty() { return "" }
+    if state.terms.is_empty() { return "No terms available to refine." }
+    if state.question.contains("\"") { return "Preserved the quoted search." }
+    if weakest(state, subject(state)).is_empty() { return "Two linked mentions per term." }
+    if state.queries.len() >= 3 { return "Three-search limit reached." }
+    if state.queries.len() > 1 && state.added == 0 { return "No new messages in the follow-up." }
+    ""
+}
+
+priv fn fresh(state: State, query: str) -> bool {
+    let terms = words(query)
+    for previous in state.queries {
+        let old = words(previous)
+        if old.len() == terms.len() && (terms.all { word => old.contains(word) }) { return false }
+    }
+    true
+}
+
+pub fn next(state: State) -> Option<str> {
+    if !stop(state).is_empty() { return .None }
+    if state.queries.is_empty() { return .Some(state.question.clone()) }
+    let anchor = subject(state)
+    let gap = weakest(state, anchor)
+    if witnesses(state, anchor, "").is_empty() && fresh(state, anchor) { return .Some(move anchor) }
+    let focused = if anchor == gap { anchor.clone() } else { "$anchor $gap" }
+    if state.queries.len() == 1 && fresh(state, focused) { return .Some(move focused) }
+    let lead = feedback(state, anchor)
+    if !lead.is_empty() && fresh(state, "$focused $lead") { return .Some("$focused $lead") }
+    if fresh(state, gap) { return .Some(move gap) }
+    if fresh(state, anchor) { return .Some(move anchor) }
+    .None
+}
+
+/// Supply up to twelve ranked TSV rows of id, channel, guild, day and excerpt.
+/// Invalid citations are counted but never drive follow-ups or enter the report.
+pub fn record(mut state: State, rows: str) {
+    let .Some(query) = next(state) else { return }
+    state.queries.push(move query)
+    state.added = 0
+    let lines = rows.lines()
+    for i in 0..std.num.min(lines.len(), 12) {
+        let .Some(source) = parse(lines[i], state.queries.len()) else {
+            state.rejected += 1
+            continue
+        }
+        if (state.sources.any { old => old.id == source.id }) { continue }
+        state.sources.push(move source)
+        state.added += 1
+    }
+}
+
+pub fn report(state: State) -> str {
+    let out = "Evidence search · ${state.queries.len()}/3 searches · ${state.sources.len()} messages\n"
+    for i in 0..state.queries.len() { out.push("Search ${i + 1}  ${state.queries[i]}\n") }
+    let reason = stop(state)
+    if !reason.is_empty() { out.push("Stopped. $reason\n") }
+    else if next(state) is .Some(query) { out.push("Next search  $query\n") }
+    else { out.push("Stopped. No distinct follow-up.\n") }
+    if state.rejected > 0 { out.push("Skipped ${state.rejected} invalid citation rows.\n") }
+
+    let anchor = subject(state)
+    let linked = 0u64
+    if !anchor.is_empty() {
+        out.push("\nMentions alongside “$anchor” · up to two distinct texts per term\n")
+        for term in state.terms {
+            let refs = witnesses(state, term, anchor)
+            if !refs.is_empty() { linked += 1 }
+            let label = match refs.len() {
+                0 => {
+                    refs = witnesses(state, term, "")
+                    if refs.is_empty() { "missing" } else { "only separate mentions" }
+                },
+                1 => "one mention",
+                _ => "repeated",
+            }
+            out.push("  $term  $label")
+            for id in refs { out.push(" $id") }
+            out.push("\n")
+        }
+    }
+    if state.sources.is_empty() {
+        out.push("No usable citations.\n")
+    } else if linked == 0 {
+        out.push("Only leads. No matching statement was found.\n")
+    } else if linked < state.terms.len() {
+        out.push("Partial coverage. ${linked} of ${state.terms.len()} terms occur with “$anchor”.\n")
+    } else {
+        out.push("All tracked terms occur with “$anchor”. This checks wording only.\n")
+    }
+    out.push("Answer sufficiency requires review. Check original conversations for context, contradictions and later changes.\n")
+    for i in 0..state.sources.len() {
+        let source = state.sources[i]
+        out.push("\n[${i + 1}] ${source.day} · search ${source.round}")
+        if source.lead_only { out.push(" · lead only") }
+        out.push("\n   ${source.excerpt}\n   ${source.url}\n")
+    }
+    out
+}

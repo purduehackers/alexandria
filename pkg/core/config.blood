@@ -1,0 +1,40 @@
+namespace core
+
+// A flat key=value file, no shell execution or interpolation. Environment wins.
+priv fn parse(data: str) -> Map<str,str> {
+    let cfg = Map.new<str,str>()
+    for raw in data.lines() {
+        let line = raw.trim()
+        if !line.starts_with("ALEXANDRIA_") || !line.contains("=") { continue }
+        let key = line.split("=")[0].trim()
+        let value = std.text.strip_prefix(line, "$key=") ?? ""
+        for quote in ["'", "\""] {
+            if value.starts_with(quote) && value.ends_with(quote) {
+                let inner = std.text.strip_prefix(value, quote) ?? ""
+                value = std.text.strip_suffix(inner, quote) ?? ""
+                break
+            }
+        }
+        cfg.insert(key.clone(), value)
+    }
+    cfg
+}
+
+pub fn settings() -> Map<str,str> needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME").unwrap_or("")
+    let path = std.sys.Env.var("ALEXANDRIA_CONFIG").unwrap_or("$home/.config/alexandria/worker.env")
+    let cfg = parse(std.sys.Fs.read_text(path) ?? "")
+    for key in ["ALEXANDRIA_DATABASE_URL","ALEXANDRIA_GUILD_ID","ALEXANDRIA_HOST",
+                "ALEXANDRIA_RUNTIME","ALEXANDRIA_ENCODER"] {
+        if std.sys.Env.var(key) is .Some(value) {
+            cfg.insert(key.clone(), value)
+        }
+    }
+    cfg
+}
+
+test "read quoted connection arguments without splitting on nested equals" {
+    let cfg = parse("ALEXANDRIA_DATABASE_URL='db?tls=on'\n# comment\nALEXANDRIA_HOST=\"a b\"\n")
+    assert (cfg.get("ALEXANDRIA_DATABASE_URL") ?? "") == "db?tls=on"
+    assert (cfg.get("ALEXANDRIA_HOST") ?? "") == "a b"
+}

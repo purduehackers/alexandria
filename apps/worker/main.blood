@@ -1,0 +1,19 @@
+namespace worker
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Fs } {
+    provide { storage.Pg } {
+        try {
+            std.sys.Stdio.write_out(engine.execute("sync", "")?)?
+            0u8
+        } catch {
+            engine.Error { message } => {
+                std.sys.Stdio.eprintln(message)
+                1u8
+            },
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("Unable to write output.")
+                1u8
+            },
+        }
+    }
+}

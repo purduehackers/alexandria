@@ -1,0 +1,58 @@
+namespace discord
+
+// Keep message text on a single terminal line. Strip C0/C1 including ANSI
+// escape sequences' introducers, Unicode line breaks and bidi overrides.
+priv fn safe_line(value: str) -> str {
+    let text = ""
+    for c in value.chars() {
+        if c < 32 || (c >= 127 && c <= 159) || c == 0x061C ||
+            c == 0x200E || c == 0x200F || (c >= 0x2028 && c <= 0x202E) ||
+            (c >= 0x2066 && c <= 0x206F) {
+            text.push(" ")
+        } else {
+            std.text.push_char(mut text, c)
+        }
+    }
+    text.trim()
+}
+
+priv fn label(p: Passage) -> str {
+    let path = p.field_path
+    let prefix = if p.kind == "embed" { "Embed" } else { "Forwarded embed" }
+    if path.ends_with(".content") { return "Forwarded text" }
+    if path.ends_with(".footer.text") { return "$prefix footer" }
+    if path.ends_with(".author.name") { return "$prefix author" }
+    if path.ends_with(".name") { return "$prefix field" }
+    if path.ends_with(".value") { return "$prefix value" }
+    if path.ends_with(".title") { return "$prefix title" }
+    "$prefix description"
+}
+
+pub fn preview(data: str, channel: str) -> str fails { Invalid } {
+    let page = project(data, channel)?
+    let total = 0u64
+    for count in page.attachment_counts { total += count }
+    let out = "Channel $channel\nMessages ${page.rows.len()} · Linked passages ${page.passages.len()} · Attachments $total · Images ${page.images.len()}\n"
+    // Passages are appended in message order, so walk them once.
+    let pos = 0u64
+    for i in 0..page.rows.len() {
+        let row = page.rows[i]
+        let author = "@${safe_line(row.username)}"
+        if row.display_name is .Some(name) {
+            if !safe_line(name).is_empty() { author = "${safe_line(name)} ($author)" }
+        }
+        out.push("\n$author · ${safe_line(row.sent_at)} · Message ${row.id}\n")
+        if row.edited_at is .Some(t) { out.push("  Edited ${safe_line(t)}\n") }
+        if row.reply_to is .Some(id) { out.push("  Reply to $id\n") }
+        if row.forwarded_from is .Some(id) { out.push("  Forwarded from $id\n") }
+        let body = safe_line(row.body)
+        if !body.is_empty() { out.push("  $body\n") }
+        while pos < page.passages.len() && page.passages[pos].message_id == row.id {
+            let p = page.passages[pos]
+            out.push("  ${label(p)} · ${safe_line(p.body)}\n")
+            pos += 1
+        }
+        if page.attachment_counts[i] > 0 { out.push("  Attachments ${page.attachment_counts[i]}\n") }
+    }
+    out
+}

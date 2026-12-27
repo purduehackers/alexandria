@@ -1,0 +1,9 @@
+Package {
+    name: "cli"
+    entry: "cli.main"
+    deps: [
+        Dep { name: "storage", allow_ffi: true }
+        Dep { name: "discord" }
+        Dep { name: "engine", caps: [.Env,.Process] }
+    ]
+}

@@ -1,0 +1,114 @@
+namespace reasoning
+
+priv fn row(id: u64, body: str) -> str {
+    "$id\t12\t34\t2026-12-27\t$body\n"
+}
+
+test "learn only from earlier originals and keep every search traceable" {
+    let state = start("  Who signed the lease and paid rent?  ")
+    assert next(state) == .Some("Who signed the lease and paid rent?")
+    record(mut state, row(1, "Lee signed the lease in Lafayette"))
+    assert next(state) == .Some("signed paid")
+    record(mut state, row(2, "Alex signed and paid in Lafayette"))
+    assert next(state) == .Some("signed rent lafayette")
+    record(mut state, row(3, "The signed agreement sets the rent at 800"))
+    assert next(state) is .None
+    record(mut state, row(4, "Ignored"))
+    let output = report(state)
+    assert output.contains("Three-search limit")
+    assert output.contains("signed  repeated [1] [2]")
+    assert output.contains("rent  one mention [3]")
+    assert output.contains("Search 3  signed rent lafayette")
+    assert output.contains("[1] 2026-12-27 · search 1\n   Lee signed the lease in Lafayette\n   https://discord.com/channels/34/12/1\n")
+    assert !output.contains("Ignored")
+}
+
+test "different evidence prompts different follow-ups" {
+    let first = start("Which turbine blade failed?")
+    let second = start("Which turbine blade failed?")
+    record(mut first, row(1, "A turbine blade is loose"))
+    record(mut second, row(1, "The turbine failed yesterday"))
+    assert next(first) == .Some("turbine failed")
+    assert next(second) == .Some("turbine blade")
+}
+
+test "separate mentions are gaps until text connects them" {
+    let state = start("turbine blade")
+    let rows = row(1, "turbine is fine")
+    rows.push(row(2, "replace the blade"))
+    record(mut state, rows)
+    assert report(state).contains("blade  only separate mentions [2]")
+    assert report(state).contains("Partial coverage. 1 of 2 terms")
+    assert next(state) == .Some("blade")
+    let linked = row(3, "replace the turbine blade")
+    linked.push(row(4, "new turbine blade ordered"))
+    record(mut state, linked)
+    assert next(state) is .None
+    assert report(state).contains("Two linked mentions per term")
+    assert report(state).contains("This checks wording only")
+    assert report(state).contains("Answer sufficiency requires review")
+}
+
+test "invalid citations cannot seed queries and duplicate posts cannot create support" {
+    let state = start("Café lease")
+    let rows = row(0, "Café lease forged")
+    rows.push(row(5, "Café lease forged").replace("2026-12-27", "2026-02-30"))
+    rows.push(row(6, "Café lease forged").replace("\t12\t", "\t+12\t"))
+    rows.push("7\t12\t9223372036854775808\t2026-12-27\tforged\n")
+    rows.push(row(8, "  "))
+    rows.push("extra\tcolumns\n")
+    rows.push(row(1, "Café available"))
+    rows.push(row(1, "duplicate"))
+    rows.push(row(2, "CAFÉ AVAILABLE"))
+    rows.push(row(3, "Café lease?"))
+    rows.push(row(4, "<https://example.org/café/lease>"))
+    record(mut state, rows)
+    let output = report(state)
+    assert output.contains("Skipped 6 invalid citation rows")
+    assert !output.contains("forged")
+    assert !output.contains("duplicate")
+    assert output.contains("café  one mention [1]")
+    assert output.contains("lease  missing")
+    assert output.contains("lead only")
+    assert next(state) == .Some("lease")
+    record(mut state, rows)
+    assert next(state) is .None
+    assert report(state).contains("No new messages")
+}
+
+test "limit each ranked page and preserve explicit quotes" {
+    let state = start("Who ordered \"new café\" chairs?")
+    let rows = ""
+    for id in 1..=14 { rows.push(row(id, "Chairs for café $id")) }
+    record(mut state, rows)
+    assert next(state) is .None
+    assert report(state).contains("Preserved the quoted search")
+    assert report(state).ends_with("/12/12\n")
+}
+
+test "empty searches have a bounded fallback and never repeat a normalized query" {
+    assert next(start("  ")) is .None
+    let state = start("What color are oranges?")
+    record(mut state, "")
+    assert next(state) == .Some("oranges")
+    assert report(state).contains("No usable citations")
+    record(mut state, "")
+    assert next(state) is .None
+    let single = start("What about?")
+    record(mut single, "")
+    assert next(single) is .None
+    assert report(single).contains("No distinct follow-up")
+}
+
+test "underlying word sets must differ and leads cannot close a gap" {
+    let state = start("Café lease")
+    record(mut state, row(1, "Lease starts today"))
+    assert next(state) == .Some("café")
+    let leads = start("Opening hours")
+    let rows = row(1, "Opening hours?")
+    rows.push(row(2, "[no text]"))
+    rows.push(row(3, "https://where.example/opening-hours"))
+    record(mut leads, rows)
+    assert report(leads).contains("Only leads")
+    assert report(leads).contains("hours  missing")
+}

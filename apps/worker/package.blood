@@ -1,0 +1,8 @@
+Package {
+    name: "worker"
+    entry: "worker.main"
+    deps: [
+        Dep { name: "storage", allow_ffi: true }
+        Dep { name: "engine", caps: [.Env,.Process] }
+    ]
+}

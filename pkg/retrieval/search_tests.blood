@@ -1,0 +1,80 @@
+namespace retrieval
+
+test "TIN syntax is rebuilt from words and exact phrases" {
+    let plans = queries("What's [night] OR ☀ * café café?")
+    assert plans.len() == 2
+    assert plans[0] == "night café"
+    assert plans[1] == "[night café]"
+    let quoted = queries("\"a [new] york\" @test -word")
+    assert quoted.len() == 1
+    assert quoted[0] == "\"a new york\" test word"
+    assert queries("what is it").is_empty()
+    assert queries("[]").is_empty()
+    assert queries("\"what is it\"")[0] == "\"what is it\""
+}
+
+test "quotes keep fillers, repeated words and possessives" {
+    let plans = queries("Al’s lamp \"a a Lamp's\" \"the 📚 shelf\" lamp")
+    assert plans.len() == 1
+    assert plans[0] == "\"a a lamp s\" \"the shelf\" al lamp"
+    assert queries("\"unclosed lamp")[0] == "unclosed lamp"
+    assert queries("s’start café_東京")[0] == "s start café 東京"
+    assert queries("A’s_by")[0] == "s"
+}
+
+test "TIN word and term limits count Unicode characters and unique terms" {
+    let long = std.text.repeat("É", 81)
+    let plans = queries("$long $long")
+    assert plans.len() == 1
+    assert plans[0] == std.text.repeat("é", 80)
+    let many = queries("one one 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17")
+    assert many[0] == "one 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16"
+}
+
+test "Discord IDs must be positive canonical PostgreSQL bigints" {
+    check_id("9223372036854775807")?
+    for id in ["", "0", "012", "+12", "-12", "12\n", "9223372036854775808", "18446744073709551616"] {
+        assert (try check_id(id)).is_err()
+    }
+}
+
+test "terminal output collapses whitespace and strips controls from all text" {
+    let out = ""
+    let excerpt = "hi${std.text.from_scalar(27)}[2J${std.text.from_scalar(7)}\n"
+    for c in [0x2028u32, 0x9b, 0x202e, 0x2066, 0xfeff, 0xe0001] { excerpt.push_scalar(c) }
+    excerpt.push("text   ☀")
+    append_row(mut out, "123", ["dense\t", "13", "321", "2026-01-01T00:00:00-05:00\n", "oc\tr", move excerpt])?
+    assert out == "dense\t13\t321\t123\t2026-01-01T00:00:00-05:00\toc r\thi [2J text ☀\n"
+    assert clean(" \n\t") == "…"
+    assert clean("a  b") == "a b"
+    assert (try append_row(mut out, "123", ["partial"])).is_err()
+    assert (try append_row(mut out, "123", ["seed", "13\t", "321", "date", "author", "text"])).is_err()
+}
+
+test "queries require one to four hundred Unicode characters" {
+    check_query(std.text.repeat("é", 400))?
+    assert (try check_query(std.text.repeat("é", 401))).is_err()
+    assert (try check_query("")).is_err()
+    assert (try check_query("\t \n")).is_err()
+}
+
+test "broader lexical results fill remaining places and retain the first matching passage" {
+    let out = ""
+    let seen = Set.new<str>()
+    let exact: Vec<Vec<str>> = [
+        ["field", "92", "321", "2026-10-01T17:00:00-04:00", "ocr", "image"],
+        ["field", "92", "321", "2026-10-01T17:00:00-04:00", "embed", "duplicate"],
+    ]
+    append_matches(mut out, "123", mut seen, exact)?
+    let broad: Vec<Vec<str>> = []
+    for id in 1..=120 {
+        broad.push(["field", "$id", "321", "2026-10-01T17:00:00-04:00", "title", "caption"])
+    }
+    append_matches(mut out, "123", mut seen, broad)?
+    let lines = out.lines()
+    assert lines.len() == 100
+    assert lines[0].ends_with("\tocr\timage")
+    assert lines[1].starts_with("field\t1\t")
+    assert lines[99].starts_with("field\t100\t")
+    assert !out.contains("duplicate")
+}

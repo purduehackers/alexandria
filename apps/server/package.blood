@@ -1,0 +1,8 @@
+Package {
+    name: "server"
+    entry: "server.main"
+    deps: [
+        Dep { name: "engine", caps: [.Env,.Process] }
+        Dep { name: "storage", allow_ffi: true }
+    ]
+}

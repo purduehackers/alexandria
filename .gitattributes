@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# GitHub Linguist can count Blood only once its language registry includes it.
+*.blood text eol=lf linguist-language=Blood linguist-detectable=true

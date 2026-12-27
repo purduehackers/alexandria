@@ -1,0 +1,165 @@
+namespace discord
+
+// Decode only the parts of GET /channels/{channel.id}/messages used for search.
+@derive(std.Json)
+struct Author { id: str, username: str, global_name: Option<str> }
+@derive(std.Json)
+struct Mention { id: str }
+@derive(std.Json)
+struct Reference { r#type: Option<u64>, message_id: Option<str> }
+@derive(std.Json)
+struct Attachment { id: str, filename: str, content_type: Option<str> }
+@derive(std.Json)
+struct Footer { text: str }
+@derive(std.Json)
+struct Byline { name: str }
+@derive(std.Json)
+struct Field { name: str, value: str }
+@derive(std.Json)
+struct Embed {
+    title: Option<str>
+    description: Option<str>
+    footer: Option<Footer>
+    author: Option<Byline>
+    fields: Option<Vec<Field>>
+}
+@derive(std.Json)
+struct Forward {
+    content: Option<str>
+    embeds: Option<Vec<Embed>>
+    attachments: Option<Vec<Attachment>>
+}
+@derive(std.Json)
+struct Snapshot { message: Forward }
+@derive(std.Json)
+struct Message {
+    id: str
+    channel_id: str
+    author: Author
+    timestamp: str
+    edited_timestamp: Option<str>
+    content: str
+    r#type: u64
+    message_reference: Option<Reference>
+    message_snapshots: Option<Vec<Snapshot>>
+    mentions: Vec<Mention>
+    embeds: Vec<Embed>
+    attachments: Vec<Attachment>
+}
+
+@derive(std.Json)
+pub struct Row {
+    id: str
+    channel_id: str
+    author_id: str
+    username: str
+    display_name: Option<str>
+    sent_at: str
+    edited_at: Option<str>
+    body: str
+    mentions: Option<Vec<str>>
+    reply_to: Option<str>
+    forwarded_from: Option<str>
+}
+@derive(std.Json)
+pub struct Passage { message_id: str, kind: str, field_path: str, body: str }
+@derive(std.Json)
+pub struct Image { message_id: str, field_path: str, attachment_id: str }
+
+pub struct Page { rows: Vec<Row>, passages: Vec<Passage>, images: Vec<Image>, attachment_counts: Vec<u64> }
+pub struct Invalid { message: str }
+
+priv fn check_id(id: str) fails { Invalid } {
+    if (std.num.parse_i64(id) ?? 0) <= 0 || id.starts_with("0") || id.starts_with("+") {
+        fail Invalid { message: "Expected a positive decimal Discord ID." }
+    }
+}
+
+priv fn add(mut page: Page, id: str, path: str, text: Option<str>) {
+    if text is .Some(body) {
+        if !body.trim().is_empty() {
+            let kind = if path.starts_with("embeds") { "embed" } else { "forwarded_snapshot" }
+            page.passages.push(Passage { message_id: id.clone(), kind, field_path: path.clone(), body: body.clone() })
+        }
+    }
+}
+
+priv fn linked(mut page: Page, id: str, prefix: str, embeds: Vec<Embed>, files: Vec<Attachment>) fails { Invalid } {
+    for i in 0..embeds.len() {
+        let e = embeds[i]
+        let path = "${prefix}embeds[$i]."
+        add(mut page, id, "${path}title", e.title)
+        add(mut page, id, "${path}description", e.description)
+        if e.footer is .Some(f) { add(mut page, id, "${path}footer.text", .Some(f.text.clone())) }
+        if e.author is .Some(a) { add(mut page, id, "${path}author.name", .Some(a.name.clone())) }
+        if e.fields is .Some(fields) {
+            for j in 0..fields.len() {
+                add(mut page, id, "${path}fields[$j].name", .Some(fields[j].name.clone()))
+                add(mut page, id, "${path}fields[$j].value", .Some(fields[j].value.clone()))
+            }
+        }
+    }
+    for i in 0..files.len() {
+        let a = files[i]
+        let image = (a.content_type ?? "").starts_with("image/")
+        let filename = std.text.ascii_lower_str(a.filename)
+        for ext in [".jpeg", ".jpg", ".png", ".webp", ".gif", ".heic", ".avif", ".svg"] {
+            if filename.ends_with(ext) { image = true }
+        }
+        if image {
+            check_id(a.id)?
+            page.images.push(Image { message_id: id.clone(), field_path: "${prefix}attachments[$i]", attachment_id: a.id })
+        }
+    }
+}
+
+pub fn project(data: str, channel: str) -> Page fails { Invalid } {
+    check_id(channel)?
+    let messages = try {
+        std.json.decode<Vec<Message>>(data)?
+    } catch {
+        e => fail Invalid { message: "Expected an array of Discord REST messages. ${safe_line("$e")}" }
+    }
+    let seen = Set.new<str>()
+    let page = Page { rows: [], passages: [], images: [], attachment_counts: [] }
+    for m in messages {
+        check_id(m.id)?
+        check_id(m.author.id)?
+        if m.channel_id != channel { fail Invalid { message: "Message ${m.id} belongs to another channel." } }
+        if !seen.insert(m.id.clone()) { fail Invalid { message: "Duplicate message ${m.id}." } }
+        let reply_to: Option<str> = .None
+        let forwarded_from: Option<str> = .None
+        if m.message_reference is .Some(reference) {
+            if reference.message_id is .Some(target) {
+                check_id(target)?
+                if m.r#type == 19 { reply_to = .Some(target.clone()) }
+                if (reference.r#type ?? 0) == 1 { forwarded_from = .Some(target.clone()) }
+            }
+        }
+        let ids = Vec.new<str>()
+        for user in m.mentions {
+            check_id(user.id)?
+            ids.push(user.id.clone())
+        }
+        let mentions: Option<Vec<str>> = if ids.is_empty() { .None } else { .Some(ids) }
+        page.rows.push(Row {
+            id: m.id.clone(), channel_id: channel.clone(), author_id: m.author.id.clone(), username: m.author.username.clone(),
+            display_name: m.author.global_name.clone(), sent_at: m.timestamp.clone(), edited_at: m.edited_timestamp.clone(),
+            body: m.content.clone(), mentions, reply_to, forwarded_from
+        })
+        linked(mut page, m.id, "", m.embeds, m.attachments)?
+        let attachment_count = m.attachments.len()
+        if m.message_snapshots is .Some(snapshots) {
+            for i in 0..snapshots.len() {
+                let path = "message_snapshots[$i].message."
+                let forward = snapshots[i].message
+                add(mut page, m.id, "${path}content", forward.content)
+                let files = forward.attachments ?? []
+                attachment_count += files.len()
+                linked(mut page, m.id, path, forward.embeds ?? [], files)?
+            }
+        }
+        page.attachment_counts.push(attachment_count)
+    }
+    page
+}

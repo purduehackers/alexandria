@@ -1,0 +1,6 @@
+trial,baseline,change,questions,eligible_pairs,found_at_12,found_at_100,complete_at_100,wins,ties,losses,decision
+D0,,Body cosine,18,242,11,34,0,,,,Dense reference
+D1,D0,Average body and channel-prefixed cosine,18,242,11,43,0,8,9,1,Test with keyword results
+H0,,Keywords and best dense representation,18,252,15,36,0,,,,Keep for the 12-result display
+H1,H0,Average body and channel-prefixed cosine before comparing with passages,18,252,15,39,1,5,11,2,Investigate for wider discovery
+H2,H0,Replace some lower ranks with replies and nearby posts,18,252,15,33,0,4,7,7,Keep context on demand

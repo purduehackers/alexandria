@@ -1,0 +1,164 @@
+namespace embeddings
+
+pub const MODEL: str = "Xenova/bge-small-en-v1.5"
+pub const REV: str = "ea104dacec62c0de699686887e3f920caeb4f3e3"
+pub const DIM: u64 = 384
+pub const PREFIX: str = "Represent this sentence for searching relevant passages: "
+pub const WEIGHT: str = "6c9c6101a956d62dfb5e7190c538226c0c5bb9cb27b651234b6df063ee7dbfe4"
+pub const SPACE: str = "bge-small-v1"
+pub const RECIPE: str = "q8/cls/l2/512/exact-utf8/v1"
+
+pub struct Error { message: str }
+
+priv fn digest(data: [u8]) -> str {
+    std.enc.hex_str(std.crypto.sha256(data))
+}
+
+/// SHA-256 over the exact UTF-8 bytes, matching the database's input keys.
+pub fn hash(text: str) -> str {
+    digest(text)
+}
+
+@derive(std.Json)
+priv struct Receipt {
+    model: str
+    revision: str
+    dimension: u64
+    mode: str
+    device: str
+    weightHash: str
+    dtype: str
+    pooling: str
+    rows: u64
+    queryPrefix: str
+    inputSha256: str
+    sha256: str
+    data: str
+}
+
+/// Validate little-endian float32 rows and return one pgvector literal per row.
+pub fn vectors(data: [u8], rows: u64) -> Vec<str> fails { Error } {
+    let stride = DIM * 4
+    if data.len() % stride != 0 || data.len() / stride != rows {
+        fail Error { message: "Wrong embedding data length" }
+    }
+    let input = std.bytes.Reader.new(data)
+    let values = Vec.with_capacity<f32>(DIM)
+    let output = Vec.with_capacity<str>(rows)
+    for i in 0..rows {
+        values.clear()
+        let squared = 0.0f64
+        for j in 0..DIM {
+            let .Some(bits) = input.u32_le() else { fail Error { message: "Truncated vector" } }
+            let value = std.f32.from_bits(bits)
+            let x = value.to_f64()
+            squared += x * x
+            values.push(value)
+        }
+        if !squared.is_finite() || (squared.sqrt() - 1.0).abs() >= 1e-5 {
+            fail Error { message: "Invalid embedding norm" }
+        }
+        // JSON arrays match pgvector syntax. Keep f32 so the formatter uses
+        // the shortest round-tripping decimal for the original precision.
+        output.push(std.json.encode(values))
+    }
+    output
+}
+
+priv fn validate(raw: str, mode: str, rows: u64, json: str) -> Vec<str> fails { Error } {
+    let mismatch = Error { message: "Encoder contract mismatch" }
+    let r = std.json.decode<Receipt>(json) ?? fail mismatch
+    let prefix = if mode == "query" { PREFIX } else { "" }
+    if r.model != MODEL || r.revision != REV || r.dimension != DIM ||
+        r.mode != mode || r.device != "cpu" || r.weightHash != WEIGHT ||
+        r.dtype != "q8" || r.pooling != "cls" || r.rows != rows ||
+        r.queryPrefix != prefix || r.inputSha256 != hash(raw) ||
+        r.data.len() != std.enc.base64_encoded_len(rows * DIM * 4, .Standard) {
+        fail mismatch
+    }
+    let data = std.enc.base64_decode_vec(r.data, .Standard) ?? fail mismatch
+    if digest(data) != r.sha256 { fail mismatch }
+    vectors(data, rows)?
+}
+
+// OpenSSH passes one command string to the remote shell. Quote each path
+// separately, including apostrophes. The local worker runs without a shell.
+priv fn quote(arg: str) -> str {
+    let escaped = arg.replace("'", "'\"'\"'")
+    "'$escaped'"
+}
+
+priv fn command(config: Map<str, str>, mode: str) -> std.sys.Command needs { std.sys.Env } fails { Error } {
+    let runtime = config.get("ALEXANDRIA_RUNTIME") ?? ""
+    let encoder = config.get("ALEXANDRIA_ENCODER") ?? ""
+    let host = config.get("ALEXANDRIA_HOST") ?? ""
+    if runtime.is_empty() || encoder.is_empty() {
+        fail Error { message: "Set ALEXANDRIA_RUNTIME and ALEXANDRIA_ENCODER" }
+    }
+    let cmd = if host.is_empty() {
+        let local = std.sys.command(runtime)
+        std.sys.arg(mut local, "--no-env-file")
+        std.sys.arg(mut local, encoder)
+        std.sys.arg(mut local, mode)
+        local
+    } else {
+        let ssh = std.sys.command("/usr/bin/ssh")
+        std.sys.arg(mut ssh, "-o")
+        std.sys.arg(mut ssh, "BatchMode=yes")
+        std.sys.arg(mut ssh, "-o")
+        std.sys.arg(mut ssh, "ConnectTimeout=12")
+        std.sys.arg(mut ssh, "--")
+        std.sys.arg(mut ssh, host)
+        std.sys.arg(mut ssh, "${quote(runtime)} --no-env-file ${quote(encoder)} $mode")
+        ssh
+    }
+    // Replace the inherited environment to keep database credentials out of
+    // both child processes. Only the JSON texts are sent on stdin.
+    let env: Vec<str> = []
+    for key in ["HOME", "PATH", "SSH_AUTH_SOCK", "TMPDIR"] {
+        if std.sys.Env.var(key) is .Some(value) {
+            env.push("$key=$value")
+        }
+    }
+    cmd.env = .Some(move env)
+    cmd.stderr = .Null
+    std.sys.timeout(mut cmd, 150_000_000_000)
+    cmd
+}
+
+priv fn run(cmd: std.sys.Command, raw: str) -> str needs { std.sys.Process } fails { Error } {
+    try {
+        let child = std.sys.spawn_stdin(cmd)?
+        try {
+            child.write_all(raw)?
+        } catch {
+            e => {
+                child.abort()
+                fail e
+            },
+        }
+        let result = child.close()?
+        match result.status {
+            .Code(0) => result.stdout,
+            .Code(255) => fail Error { message: "Check SSH connectivity to encoder host" },
+            _ => fail Error { message: "Encoder failed" },
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .TimedOut { fail Error { message: "Encoder timed out" } }
+            fail Error { message: "Encoder I/O failed" }
+        },
+        _ => ?,
+    }
+}
+
+/// Run the pinned offline encoder and verify its receipt before releasing any row.
+pub fn encode(config: Map<str, str>, items: Vec<str>, mode: str) -> Vec<str> needs { std.sys.Process, std.sys.Env } fails { Error } {
+    if (mode != "document" && mode != "query") || items.is_empty() || items.len() > 256 {
+        fail Error { message: "Invalid encoder request" }
+    }
+    let cmd = command(config, mode)?
+    let raw = std.json.encode(items)
+    let receipt = run(cmd, raw)?
+    validate(raw, mode, items.len(), receipt)?
+}

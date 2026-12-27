@@ -1,0 +1,38 @@
+namespace retrieval
+
+// Keep TIN scoring and its limit in one scan. Join passage metadata only
+// after the scan and show the matching passage itself in the excerpt.
+priv const BODY: str = r#"
+    SELECT 'body', id, channel_id, to_json(sent_at) #>> '{}', 'body', left(body, 320)
+    FROM organizer.messages WHERE body ==> $1
+    ORDER BY tin.score(ctid) DESC LIMIT $2
+"#
+
+priv const FIELD: str = r#"
+    WITH hits AS MATERIALIZED (
+        SELECT message_id, kind, left(body, 320) AS excerpt, tin.score(ctid) AS score
+        FROM organizer.passages WHERE body ==> $1
+        ORDER BY score DESC LIMIT $2
+    )
+    SELECT 'field', m.id, m.channel_id, to_json(m.sent_at) #>> '{}', h.kind, h.excerpt
+    FROM hits h JOIN organizer.messages m ON m.id = h.message_id
+    ORDER BY h.score DESC, m.id DESC, h.kind, h.excerpt
+"#
+
+priv fn append_matches(mut out: str, guild: str, mut seen: Set<str>, rows: Vec<Vec<str>>) fails { Error } {
+    for row in rows {
+        if !seen.insert(row.get(1) ?? "") { continue }
+        append_row(mut out, guild, row)?
+        if seen.len() == LIMIT { return }
+    }
+}
+
+// Require co-occurrence first, then fill remaining places with broader matches.
+priv fn lexical(mut out: str, db: storage.Db, guild: str, sql: str, plans: Vec<str>) needs { storage.Pg } fails { Error } {
+    let seen = Set.new<str>()
+    for plan in plans {
+        let rows = fetch(db, sql, [plan.clone(), "$LIMIT"])?
+        append_matches(mut out, guild, mut seen, rows)?
+        if seen.len() == LIMIT { return }
+    }
+}

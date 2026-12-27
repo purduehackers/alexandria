@@ -1,0 +1,42 @@
+namespace server
+
+test "a search requires exactly one valid bearer token" {
+    let head = "POST /search HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 56"
+    let valid = "$head\r\nauthorization: Bearer abc"
+    assert search_length(valid, "abc")? == 56
+    assert (try search_length(head, "abc")).is_err()
+    assert (try search_length(valid, "abcd")).is_err()
+    assert (try search_length("$valid\r\nAuthorization: Bearer abc", "abc")).is_err()
+    assert (try search_length("$head\r\nAuthorization: Bearer ", "")).is_err()
+    assert !valid_token("   ")
+    assert !valid_token("abc\ndef")
+}
+
+test "reject ambiguous framing and oversized payloads" {
+    let head = "POST /search HTTP/1.1\r\nAuthorization: Bearer abc\r\nContent-Type: application/json; charset=utf-8"
+    let valid = "$head\r\nContent-Length: 4096"
+    assert search_length(valid, "abc")? == 4096
+    assert (try search_length(head, "abc")).is_err()
+    assert (try search_length("$head\r\nContent-Length: 4097", "abc")).is_err()
+    assert (try search_length("$valid\r\ncontent-length: 6", "abc")).is_err()
+    assert (try search_length("$valid\r\nTransfer-Encoding: chunked", "abc")).is_err()
+    assert (try search_length("", "abc")).is_err()
+}
+
+test "accept search actions and reject writes and invalid values" {
+    for action in ["search", "lexical", "discover"] {
+        let body = std.json.encode(Query { action: action.clone(), value: "  🧪 test  " })
+        assert parse_query(body)?.value == "🧪 test"
+    }
+    for action in ["related", "context"] {
+        let body = std.json.encode(Query { action: action.clone(), value: "123456789012345678" })
+        assert parse_query(body)?.action == action
+    }
+    assert (try parse_query(r#"{"action":"sync","value":"abc"}"#)).is_err()
+    assert (try parse_query(r#"{"action":"context","value":"abc"}"#)).is_err()
+    assert (try parse_query(r#"{"action":"related","value":"01"}"#)).is_err()
+    assert (try parse_query(r#"{"action":"related","value":"9223372036854775808"}"#)).is_err()
+    assert (try parse_query(r#"{"action":"search","value":"  "}"#)).is_err()
+    assert (try parse_query(r#"{"action":"lexical","value":"a\u0000b"}"#)).is_err()
+    assert (try parse_query("{}")).is_err()
+}

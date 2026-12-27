@@ -1,0 +1,65 @@
+namespace ingestion
+
+pub struct Error { message: str }
+
+// Apply linked text only for IDs returned by this upsert. An old export
+// must never replace a newer edit or discard its image recognition results.
+priv fn save(db: storage.Db, page: discord.Page, channel: str, name: str) -> str needs { storage.Pg } fails { storage.Error } {
+    let _ = storage.query(db, "BEGIN", [])?
+    errdefer {
+        let _ = storage.query(db, "ROLLBACK", []) ?? []
+    }
+    let labels = storage.query(db, r#"INSERT INTO organizer.channels(id,name)
+        VALUES ($1::bigint,$2) ON CONFLICT(id) DO NOTHING RETURNING id"#, [channel.clone(), name.clone()])?
+    let changed = storage.query(db, r#"WITH changed AS (
+        INSERT INTO organizer.messages AS m
+        SELECT * FROM jsonb_populate_recordset(NULL::organizer.messages,$1::jsonb)
+        ON CONFLICT(id) DO UPDATE SET body=excluded.body, edited_at=excluded.edited_at,
+            mentions=excluded.mentions, reply_to=excluded.reply_to, forwarded_from=excluded.forwarded_from
+        WHERE m.channel_id=excluded.channel_id AND m.author_id=excluded.author_id
+            AND excluded.edited_at > coalesce(m.edited_at,m.sent_at)
+        RETURNING id
+    ) SELECT id::text FROM changed"#, [std.json.encode(page.rows)])?
+    if !changed.is_empty() {
+        let ids = Vec.new<str>()
+        for row in changed { ids.push(row[0].clone()) }
+        let accepted = std.json.encode(ids)
+        let files = std.json.encode(page.images)
+        let _ = storage.query(db, r#"WITH stale AS (
+            DELETE FROM organizer.images i
+            WHERE i.message_id IN (SELECT jsonb_array_elements_text($1::jsonb)::bigint)
+            AND NOT EXISTS (SELECT FROM jsonb_to_recordset($2::jsonb)
+                AS f(message_id bigint,field_path text,attachment_id bigint)
+                WHERE (i.message_id,i.field_path,i.attachment_id)=(f.message_id,f.field_path,f.attachment_id))
+            RETURNING message_id,field_path
+        ) DELETE FROM organizer.passages p WHERE
+            (p.kind IN ('embed','forwarded_snapshot')
+             AND p.message_id IN (SELECT jsonb_array_elements_text($1::jsonb)::bigint))
+            OR (p.kind='ocr' AND (p.message_id,p.field_path) IN (SELECT * FROM stale))"#,
+            [accepted.clone(), files.clone()])?
+        let _ = storage.query(db, r#"INSERT INTO organizer.passages
+            SELECT * FROM jsonb_populate_recordset(NULL::organizer.passages,$1::jsonb)
+            WHERE message_id IN (SELECT jsonb_array_elements_text($2::jsonb)::bigint)"#,
+            [std.json.encode(page.passages), accepted.clone()])?
+        let _ = storage.query(db, r#"INSERT INTO organizer.images(message_id,field_path,attachment_id)
+            SELECT * FROM jsonb_to_recordset($1::jsonb) AS f(message_id bigint,field_path text,attachment_id bigint)
+            WHERE message_id IN (SELECT jsonb_array_elements_text($2::jsonb)::bigint)
+            ON CONFLICT DO NOTHING"#, [move files, move accepted])?
+    }
+    if !changed.is_empty() || !labels.is_empty() {
+        let _ = storage.query(db, "UPDATE organizer.archive SET generation='import:'||gen_random_uuid()::text, latest_message=greatest(latest_message,(SELECT max(sent_at) FROM organizer.messages))", [])?
+    }
+    let _ = storage.query(db, "COMMIT", [])?
+    "Imported ${changed.len()} of ${page.rows.len()} messages into channel $channel.\n"
+}
+
+pub fn ingest(db: storage.Db, data: str, channel: str, name: str) -> str needs { storage.Pg } fails { Error } {
+    if name.trim().is_empty() { fail Error { message: "Provide a channel name." } }
+    try {
+        let page = discord.project(data, channel)?
+        save(db, page, channel, name)?
+    } catch {
+        discord.Invalid { message } => fail Error { message },
+        storage.Error { message } => fail Error { message },
+    }
+}

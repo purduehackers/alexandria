@@ -1,0 +1,14 @@
+**
+!apps/
+!apps/**
+!benchmarks/
+!benchmarks/**
+!examples/
+!examples/**
+!pkg/
+!pkg/**
+!workspace.blood
+**/.env*
+**/node_modules
+**/*.f32
+**/*.onnx

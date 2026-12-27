@@ -1,0 +1,59 @@
+namespace benchmarks
+
+priv fn rate(n: u64, total: u64) -> str {
+    if total == 0 { return "n/a (0/0)" }
+    let value = n.to_f64() / total.to_f64()
+    "$value ($n/$total)"
+}
+
+priv fn render(r: evaluation.Report) -> str {
+    let out = "query\treturned\tfound\texpected\tmissing_sources\n"
+    for row in r.rows {
+        let missing = std.text.join(row.missing, ", ")
+        out.push("${row.id}\t${row.returned}\t${row.found}\t${row.expected}\t$missing\n")
+    }
+    out.push("\nMicro recall@${r.k}  ${rate(r.found, r.expected)}\n")
+    out.push("Complete set@${r.k}  ${rate(r.complete, r.answerable)}\n")
+    out.push("Answerable without results  ${r.without_results}/${r.answerable}\n")
+    out.push("Unanswerable with results  ${r.unanswerable_with_results}/${r.unanswerable}\n")
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    let usage = "Usage: blood run benchmarks.main -- GOLD.tsv RANKED.tsv K"
+    if args.len() == 1 && args[0] == "--help" {
+        std.sys.Stdio.eprintln(usage)
+        return 0
+    }
+    if args.len() != 3 {
+        std.sys.Stdio.eprintln(usage)
+        return 2
+    }
+    let k = std.num.parse_u64(args[2]) ?? 0
+    try {
+        let gold = std.sys.Fs.read_text(args[0])?
+        let ranked = std.sys.Fs.read_text(args[1])?
+        let report = evaluation.evaluate(gold, ranked, k)?
+        std.sys.Stdio.write_out(render(report))?
+        0
+    } catch {
+        evaluation.InvalidInput { file, line, reason } => {
+            let location = if line > 0 { "$file line $line" } else { file.clone() }
+            std.sys.Stdio.eprintln("$location: $reason")
+            2
+        },
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("Expected UTF-8 input")
+            2
+        },
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("I/O error at '$path'")
+            1
+        },
+    }
+}
+
+test "empty denominators have no score" {
+    assert rate(0, 0) == "n/a (0/0)"
+}

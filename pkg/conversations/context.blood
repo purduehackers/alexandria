@@ -1,0 +1,70 @@
+namespace conversations
+
+// Keep the adapter's timeline, including replies outside the nearby window.
+pub fn render_context(tsv: str, seed: str) -> str fails { answering.InvalidRow } {
+    if tsv.is_empty() { return "No conversation found for message $seed.\n" }
+    let out = ""
+    let line = 0u64
+    let seen = Set.new<u64>()
+    for row in tsv.lines() {
+        line += 1
+        let fields = row.split("\t")
+        if fields.len() != 7 { fail answering.InvalidRow { line } }
+        let relation = fields[0]
+        let id = answering.snowflake(fields[1])
+        let channel = answering.snowflake(fields[2])
+        let guild = answering.snowflake(fields[3])
+        if id == 0 || channel == 0 || guild == 0 || !seen.insert(id) {
+            fail answering.InvalidRow { line }
+        }
+        if (relation == "seed") != (fields[1] == seed) { fail answering.InvalidRow { line } }
+        let label = match relation {
+            "seed" => "▶ SEED",
+            "before" | "after" | "parent" | "reply" => relation.clone(),
+            _ => fail answering.InvalidRow { line },
+        }
+        let timestamp = fields[4]
+        if (try std.time.parse_rfc3339(timestamp)).is_err() || fields[5].is_empty() || fields[6].is_empty() {
+            fail answering.InvalidRow { line }
+        }
+        if line > 1 { out.push("\n") }
+        out.push("[$label] ${fields[5]}  ·  $timestamp\n   ${fields[6]}\n")
+        out.push("   https://discord.com/channels/$guild/$channel/$id\n")
+    }
+    if !seen.contains(answering.snowflake(seed)) { fail answering.InvalidRow { line } }
+    out
+}
+
+test "context keeps the whole timeline with authors and linked citations" {
+    let rows = "parent\t1\t12\t34\t2026-11-05T20:41:54Z\tLee\tEarlier question\n"
+    rows.push("before\t2\t12\t34\t2026-11-05T20:42:03Z\tJo\tHello\n")
+    rows.push("seed\t3\t12\t34\t2026-11-05T15:43:00.123-05:00\tSam\tMeet at the café?\n")
+    rows.push("after\t4\t12\t34\t2026-11-05T20:44:42Z\tJo\tSure\n")
+    rows.push("reply\t5\t12\t34\t2026-11-05T20:45:00Z\tLee\tSee you there\n")
+    let output = render_context(rows, "3")?
+    assert output.starts_with("[parent] Lee")
+    assert output.contains("/12/2\n\n[▶ SEED] Sam  ·  2026-11-05T15:43:00.123-05:00\n   Meet at the café?\n   https://discord.com/channels/34/12/3\n\n[after] Jo")
+    assert output.ends_with("See you there\n   https://discord.com/channels/34/12/5\n")
+    assert render_context("", "3")? == "No conversation found for message 3.\n"
+}
+
+test "context rejects invalid or ambiguous citations" {
+    let message = "seed\t7\t12\t34\t2026-12-27T00:00:00+00:00\tAlex\tHi\n"
+    assert (try render_context("partial", "7")).is_err()
+    assert (try render_context(message, "8")).is_err()
+    assert (try render_context("$message$message", "7")).is_err()
+    assert (try render_context(message.replace("\t12\t", "\tx\t"), "7")).is_err()
+    assert (try render_context(message.replace("+00:00", ""), "7")).is_err()
+    assert (try render_context(message.replace("seed", "before"), "7")).is_err()
+}
+
+test "context retains replies beyond the ranked search display limit" {
+    let rows = "seed\t1\t12\t34\t2026-12-27T00:00:00Z\tAlex\tHi\n"
+    for id in 2..=5 {
+        rows.push("after\t$id\t12\t34\t2026-12-27T00:01:00Z\tLee\tHi\n")
+    }
+    for id in 6..=13 {
+        rows.push("reply\t$id\t12\t34\t2026-12-28T00:00:00Z\tJo\tYes\n")
+    }
+    assert render_context(rows, "1")?.ends_with("/12/13\n")
+}

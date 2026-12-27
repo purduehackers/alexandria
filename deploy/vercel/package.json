@@ -1,0 +1,25 @@
+{
+  "name": "alexandria-discord-sync",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build ./sync.ts --target=bun --outdir=dist",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@discordjs/core": "^2.8.0",
+    "@discordjs/rest": "^2.6.3",
+    "@resvg/resvg-wasm": "2.6.2",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@vercel/schedules": "0.1.0",
+    "discord-api-types": "^0.38.65",
+    "pngjs": "7.0.0",
+    "saxes": "6.0.0",
+    "tesseract-wasm": "0.11.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/pngjs": "6.0.5",
+    "typescript": "5.9.3"
+  }
+}

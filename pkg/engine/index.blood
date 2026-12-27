@@ -1,0 +1,63 @@
+namespace engine
+
+priv const INVENTORY: str = r#"
+    WITH live AS (SELECT DISTINCT input_hash FROM alexandria.documents)
+    SELECT count(*), count(e.input_hash), count(*)-count(e.input_hash)
+    FROM live LEFT JOIN alexandria.embeddings e ON e.input_hash=live.input_hash AND e.space=$1
+"#
+
+priv const MISSING: str = r#"
+    SELECT DISTINCT encode(sha256(convert_to(content,'UTF8')), 'hex'), content
+    FROM alexandria.inputs i
+    WHERE NOT EXISTS (
+        SELECT FROM alexandria.embeddings e WHERE e.space=$1
+        AND e.input_hash=sha256(convert_to(i.content,'UTF8'))
+    ) LIMIT 256
+"#
+
+priv const INSERT_BATCH: str = r#"
+    INSERT INTO alexandria.embeddings (space,input_hash,embedding)
+    SELECT $1, decode(h.value,'hex'), v.value::vector
+    FROM jsonb_array_elements_text($2::jsonb) WITH ORDINALITY AS h(value,i)
+    JOIN jsonb_array_elements_text($3::jsonb) WITH ORDINALITY AS v(value,i) USING(i)
+    ON CONFLICT (space,input_hash) DO NOTHING
+    RETURNING 1
+"#
+
+priv fn check_space(db: storage.Db) needs { storage.Pg } fails { Error, storage.Error } {
+    let rows = storage.query(db, "SELECT model,revision,dimensions,recipe FROM alexandria.spaces WHERE id=$$1", [embeddings.SPACE])?
+    if rows.len() != 1 || rows[0][0] != embeddings.MODEL || rows[0][1] != embeddings.REV ||
+        rows[0][2] != "${embeddings.DIM}" || rows[0][3] != embeddings.RECIPE {
+        fail Error { message: "Unknown embedding space. Check the model and database migrations." }
+    }
+}
+
+priv fn inventory(db: storage.Db) -> str needs { storage.Pg } fails { storage.Error } {
+    let rows = storage.query(db, INVENTORY, [embeddings.SPACE])?
+    let row = rows[0]
+    "${embeddings.SPACE}  ${row[1]}/${row[0]} distinct inputs covered  ·  ${row[2]} pending\n"
+}
+
+priv fn index_missing(db: storage.Db, cfg: Map<str,str>) -> str needs { storage.Pg, std.sys.Process, std.sys.Env } fails { Error, storage.Error, embeddings.Error } {
+    let lock = storage.query(db, "SELECT pg_try_advisory_lock(136201,1)", [])?
+    if lock[0][0] != "t" { return "Sync already running.\n" }
+    // The same direct session holds the lock across selection, inference and insertion.
+    let count = 0u64
+    for _ in 0..8 {
+        let batch = storage.query(db, MISSING, [embeddings.SPACE])?
+        if batch.is_empty() { break }
+        let hashes: Vec<str> = []
+        let texts: Vec<str> = []
+        for row in batch {
+            if embeddings.hash(row[1]) != row[0] { fail Error { message: "Input digest mismatch." } }
+            hashes.push(row[0].clone())
+            texts.push(row[1].clone())
+        }
+        let vectors = embeddings.encode(cfg, texts, "document")?
+        if vectors.len() != hashes.len() { fail Error { message: "Incomplete encoder response." } }
+        let added = storage.query(db, INSERT_BATCH, [embeddings.SPACE, std.json.encode(hashes), std.json.encode(vectors)])?
+        count += added.len()
+        if batch.len() < 256 { break }
+    }
+    "Indexed $count new inputs.\n"
+}

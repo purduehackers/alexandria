@@ -1,0 +1,52 @@
+[
+  {
+    "id": "1300000000000000001",
+    "channel_id": "1200000000000000000",
+    "type": 0,
+    "author": {"id": "1100000000000000001", "username": "ada", "global_name": "Ada"},
+    "timestamp": "2024-10-27T12:00:00.000000+00:00",
+    "edited_timestamp": null,
+    "content": "Packing list for the lantern workshop",
+    "mentions": [],
+    "embeds": [{
+      "url": "https://example.org/lanterns",
+      "title": "Lantern checklist",
+      "description": "Pack the copper tape.",
+      "fields": [{"name": "Pickup", "value": "Room 14"}],
+      "footer": {"text": "Saturday"},
+      "author": {"name": "Workshop team"}
+    }],
+    "attachments": [{"id": "1300000000000000004", "filename": "poster.png", "content_type": "image/png"}]
+  },
+  {
+    "id": "1300000000000000002",
+    "channel_id": "1200000000000000000",
+    "type": 19,
+    "author": {"id": "1100000000000000002", "username": "kai", "global_name": null},
+    "timestamp": "2024-10-27T12:02:00.000000+00:00",
+    "edited_timestamp": "2024-10-27T12:03:00.000000+00:00",
+    "content": "<@1100000000000000001> I'll bring the scissors.",
+    "mentions": [{"id": "1100000000000000001", "username": "ada"}],
+    "message_reference": {"message_id": "1300000000000000001"},
+    "embeds": [],
+    "attachments": []
+  },
+  {
+    "id": "1300000000000000003",
+    "channel_id": "1200000000000000000",
+    "type": 0,
+    "author": {"id": "1100000000000000001", "username": "ada", "global_name": "Ada"},
+    "timestamp": "2024-10-27T12:04:00.000000+00:00",
+    "edited_timestamp": null,
+    "content": "",
+    "mentions": [],
+    "message_reference": {"type": 1, "message_id": "1299999999999999999"},
+    "message_snapshots": [{"message": {
+      "content": "We have spare LEDs.",
+      "embeds": [{"title": "Battery inventory"}],
+      "attachments": [{"id": "1299999999999999998", "filename": "parts.JPG"}]
+    }}],
+    "embeds": [],
+    "attachments": []
+  }
+]

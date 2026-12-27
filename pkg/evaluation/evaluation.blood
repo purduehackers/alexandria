@@ -1,0 +1,99 @@
+namespace evaluation
+
+pub struct InvalidInput {
+    file: str
+    line: u64
+    reason: str
+}
+
+priv struct Query {
+    id: str
+    gold: Set<str> = Set.new<str>()
+    seen: Set<str> = Set.new<str>()
+}
+
+pub struct ResultRow {
+    id: str
+    returned: u64
+    expected: u64
+    found: u64
+    missing: Vec<str>
+}
+
+pub struct Report {
+    k: u64
+    rows: Vec<ResultRow> = []
+    answerable: u64 = 0
+    complete: u64 = 0
+    found: u64 = 0
+    expected: u64 = 0
+    without_results: u64 = 0
+    unanswerable: u64 = 0
+    unanswerable_with_results: u64 = 0
+}
+
+priv fn pair(row: str, file: str, line: u64) -> Vec<str> fails { InvalidInput } {
+    let fields = row.split("\t")
+    if fields.len() != 2 || fields[0].trim().is_empty() || fields[1].trim().is_empty() {
+        fail InvalidInput { file: file.clone(), line, reason: "expected two nonempty tab-separated IDs" }
+    }
+    fields
+}
+
+pub fn evaluate(gold: str, ranked: str, k: u64) -> Report fails { InvalidInput } {
+    if k == 0 { fail InvalidInput { file: "k", line: 0, reason: "expected a positive cutoff" } }
+    let queries: Vec<Query> = []
+    let index = Map.new<str, u64>()
+    let line = 0u64
+    for row in gold.lines() {
+        line += 1
+        let fields = pair(row, "gold", line)?
+        let i = index.get(fields[0]) ?? queries.len()
+        if i == queries.len() {
+            index.insert(fields[0].clone(), i)
+            queries.push(Query { id: fields[0].clone() })
+        } else if queries[i].gold.len() == 0 || fields[1] == "-" {
+            fail InvalidInput { file: "gold", line, reason: "unanswerable query must appear alone" }
+        }
+        if fields[1] != "-" && !queries[i].gold.insert(fields[1].clone()) {
+            fail InvalidInput { file: "gold", line, reason: "duplicate reference" }
+        }
+    }
+    if queries.is_empty() { fail InvalidInput { file: "gold", line: 0, reason: "no queries" } }
+
+    line = 0
+    for row in ranked.lines() {
+        line += 1
+        let fields = pair(row, "ranked", line)?
+        let i = index.get(fields[0]) ?? queries.len()
+        if i == queries.len() || fields[1] == "-" {
+            fail InvalidInput { file: "ranked", line, reason: "unknown query or reserved source ID" }
+        }
+        if queries[i].seen.len() < k {
+            let _ = queries[i].seen.insert(fields[1].clone())
+        }
+    }
+
+    let report = Report { k }
+    for query in queries {
+        let expected = query.gold.len()
+        let returned = query.seen.len()
+        let missing: Vec<str> = []
+        for id in query.gold.items_view() {
+            if !query.seen.contains(id) { missing.push(id.clone()) }
+        }
+        let found = expected - missing.len()
+        if expected == 0 {
+            report.unanswerable += 1
+            if returned > 0 { report.unanswerable_with_results += 1 }
+        } else {
+            report.answerable += 1
+            report.expected += expected
+            report.found += found
+            if returned == 0 { report.without_results += 1 }
+            if found == expected { report.complete += 1 }
+        }
+        report.rows.push(ResultRow { id: query.id.clone(), returned, expected, found, missing: move missing })
+    }
+    report
+}

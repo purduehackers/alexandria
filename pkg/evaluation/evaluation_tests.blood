@@ -1,0 +1,42 @@
+namespace evaluation
+
+test "distinct ranks per query, shared sources, and missing rankings" {
+    let gold = "a\tx\nb\tx\na\ty\nc\tz\n"
+    let ranked = "a\tx\nb\tx\na\tx\na\tother\na\ty\n"
+    let r = evaluate(gold, ranked, 2)?
+    assert r.answerable == 3
+    assert r.complete == 1
+    assert r.without_results == 1
+    assert r.found == 2 && r.expected == 4
+    assert r.rows[0].returned == 2
+    assert r.rows[0].missing[0] == "y"
+    assert r.rows[2].id == "c"
+    assert r.rows[2].missing[0] == "z"
+    assert evaluate(gold, ranked, 3)?.complete == 2
+}
+
+test "empty run still counts every reference" {
+    let r = evaluate("q\ts", "", 1)?
+    assert r.expected == 1 && r.found == 0
+    assert r.without_results == 1
+    assert r.complete == 0
+}
+
+test "unanswerable queries cannot earn completeness credit" {
+    let r = evaluate("a\t-\nb\t-", "b\tx", 1)?
+    assert r.unanswerable == 2
+    assert r.unanswerable_with_results == 1
+    assert r.answerable == 0 && r.complete == 0 && r.expected == 0
+}
+
+test "reject inconsistent judgments and malformed runs even beyond cutoff" {
+    assert (try evaluate("", "", 1)).is_err()
+    assert (try evaluate("q\ta", "", 0)).is_err()
+    assert (try evaluate("q\ta\nq\ta", "", 1)).is_err()
+    assert (try evaluate("q\t-\nq\ta", "", 1)).is_err()
+    assert (try evaluate("q\ta\nq\t-", "", 1)).is_err()
+    assert (try evaluate("q\t", "", 1)).is_err()
+    assert (try evaluate("q\ta", "q\ta\nq\tb\textra", 1)).is_err()
+    assert (try evaluate("q\ta", "other\ta", 1)).is_err()
+    assert (try evaluate("q\ta", "q\t-", 1)).is_err()
+}
