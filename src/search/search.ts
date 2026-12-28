@@ -2,7 +2,7 @@
 import { Result } from "better-result";
 import type { SQL } from "bun";
 
-import { type Settings, failure } from "../config.ts";
+import { type Settings, type Failure, failure } from "../config.ts";
 import { withDatabase } from "../database/connection.ts";
 import { id } from "../discord/message.ts";
 import { encode } from "../embeddings/client.ts";
@@ -31,14 +31,16 @@ async function dense(db: SQL, vector: string, seed = "0") {
   return rows.length === candidateLimit ? rows : await fetchRows(0);
 }
 
-async function ranked(db: SQL, cfg: Settings, guild: string, text: string, hybrid: boolean) {
+type Embed = (text: string) => Promise<Result<string[], Failure>>;
+
+async function ranked(db: SQL, embed: Embed, guild: string, text: string, hybrid: boolean) {
   const queries = plans(text);
   if (!queries.length && !hybrid)
     return Result.err(failure("Include a keyword or quote a phrase."));
   const semantic = async () => {
     if (!hybrid) return Result.ok<Row[]>([]);
-    const encoded = await encode(cfg, [text], "query");
-    if (encoded.isErr()) return encoded;
+    const encoded = await embed(text);
+    if (encoded.isErr()) return Result.err(encoded.error);
     return Result.ok(await dense(db, encoded.value[0]!));
   };
   const [body, field, near] = await Promise.all([
@@ -50,7 +52,7 @@ async function ranked(db: SQL, cfg: Settings, guild: string, text: string, hybri
   return Result.ok(fuse([...body, ...field, ...near.value].map((row) => citation(row, guild))));
 }
 
-async function execute(db: SQL, cfg: Settings, { action, value }: Query) {
+async function execute(db: SQL, cfg: Settings, { action, value }: Query, embed: Embed) {
   const guild = cfg.ALEXANDRIA_GUILD_ID ?? "";
   if (!id(guild)) return Result.err(failure("Set ALEXANDRIA_GUILD_ID."));
   if (action === "context") {
@@ -74,17 +76,21 @@ async function execute(db: SQL, cfg: Settings, { action, value }: Query) {
   if (action === "discover") {
     const state = new Discovery(value);
     for (let q = state.next(); q; q = state.next()) {
-      const hits = await ranked(db, cfg, guild, q, state.searches.length === 0);
+      const hits = await ranked(db, embed, guild, q, state.searches.length === 0);
       if (hits.isErr()) return hits;
       state.record(hits.value);
     }
     return Result.ok(state.report());
   }
-  const hits = await ranked(db, cfg, guild, value, action === "search");
+  const hits = await ranked(db, embed, guild, value, action === "search");
   return hits.isErr() ? hits : Result.ok(render(hits.value));
 }
 
-/** The CLI and loopback API use the same search path. */
-export function search(cfg: Settings, q: Query) {
-  return withDatabase(cfg, (db) => execute(db, cfg, q));
+/** Vercel supplies its bundled encoder. The CLI and local API retain their configured encoder. */
+export function search(
+  cfg: Settings,
+  q: Query,
+  embed: Embed = (text) => encode(cfg, [text], "query"),
+) {
+  return withDatabase(cfg, (db) => execute(db, cfg, q, embed));
 }

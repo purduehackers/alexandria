@@ -6,7 +6,7 @@ import { failure, type Settings } from "../config.ts";
 /** Require a verified database connection, also for a private CA. */
 export async function database(
   connection: string | undefined,
-  mode: "request" | "job" = "request",
+  mode: "request" | "job" | "agent" = "request",
 ) {
   const url = URL.parse(connection ?? "");
   if (
@@ -21,6 +21,7 @@ export async function database(
     try: async () =>
       new SQL(url.href, {
         max: mode === "job" ? 1 : 3,
+        prepare: mode !== "agent",
         connection:
           mode === "job"
             ? { application_name: "alexandria-worker" }
@@ -30,7 +31,8 @@ export async function database(
                 application_name: "alexandria",
               },
         connectionTimeout: 12,
-        idleTimeout: mode === "job" ? 0 : 10,
+        // A vector scan can produce no traffic until it completes. Let the statement limit fire first.
+        idleTimeout: mode === "job" ? 0 : 65,
         tls: {
           serverName: url.hostname,
           rejectUnauthorized: true,

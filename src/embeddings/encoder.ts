@@ -67,8 +67,8 @@ export async function openEncoder(root: string) {
   };
 }
 
-async function main() {
-  const mode = Bun.argv[2];
+/** Use the same validated vector format from a script or a compiled worker. */
+export async function encodeInput(root: string, mode: string | undefined) {
   if (mode !== "probe" && mode !== "query" && mode !== "document") panic("bad mode");
   const receipt = {
     model,
@@ -83,7 +83,7 @@ async function main() {
     weightHash: config["onnx/model_quantized.onnx"],
   };
   if (mode === "probe") {
-    await modelPath(join(import.meta.dir, "../.."));
+    await modelPath(root);
     return receipt;
   }
   const payload = await Result.tryPromise(() => Bun.stdin.json());
@@ -94,7 +94,7 @@ async function main() {
     .safeParse(payload.isOk() ? payload.value : undefined);
   if (!batch.success) panic("Invalid encoder input");
   const items = batch.data;
-  const encoder = await openEncoder(join(import.meta.dir, "../.."));
+  const encoder = await openEncoder(root);
   try {
     const cache = new Map<string, Float32Array>();
     const matrix = new Float32Array(items.length * dimension);
@@ -118,7 +118,10 @@ async function main() {
 }
 if (import.meta.main) {
   const result = await Result.tryPromise(async () =>
-    Bun.write(Bun.stdout, JSON.stringify(await main()) + "\n"),
+    Bun.write(
+      Bun.stdout,
+      JSON.stringify(await encodeInput(join(import.meta.dir, "../.."), Bun.argv[2])) + "\n",
+    ),
   );
   if (result.isErr()) {
     console.error("Encoder failed.");
