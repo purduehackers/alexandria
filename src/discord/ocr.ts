@@ -1,3 +1,4 @@
+/** @fileoverview Read Discord images and keep private attachment details out of worker diagnostics. */
 import { panic, Result } from "better-result";
 import type { APIAttachment } from "discord-api-types/v10";
 import { PNG } from "pngjs";
@@ -5,6 +6,7 @@ import { createOCREngine, type OCREngine } from "tesseract-wasm";
 
 import english from "../../node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz" with { type: "file" };
 import core from "../../node_modules/tesseract-wasm/dist/tesseract-core.wasm" with { type: "file" };
+import { failure } from "../config.ts";
 import { originalSvg, labels, raster } from "./svg.ts";
 
 /** Load the bundled English OCR model without external requests. */
@@ -34,33 +36,48 @@ export function imageUrl(a: APIAttachment) {
   return url;
 }
 
-/** Read embedded labels first and use OCR only when needed. */
+/** Return only fixed failure labels. Network and decoder errors can contain private URLs. */
 export async function readImage(engine: OCREngine, a: APIAttachment) {
   const svg = a.content_type?.split(";")[0] === "image/svg+xml" || /\.svg$/i.test(a.filename);
+  const url = Result.try(() => (svg ? originalSvg(a) : imageUrl(a)));
+  if (url.isErr()) return Result.err(failure("source"));
   const download = await Result.tryPromise(() =>
-    fetch(svg ? originalSvg(a) : imageUrl(a), {
-      redirect: "error",
-      signal: AbortSignal.timeout(15_000),
-    }),
+    fetch(url.value, { redirect: "error", signal: AbortSignal.timeout(15_000) }),
   );
-  if (download.isErr()) panic("Image unavailable");
+  if (download.isErr()) return Result.err(failure("network"));
   const response = download.value;
-  if (!response.ok || Number(response.headers.get("content-length")) > 20_000_000)
-    panic("Image unavailable");
-  let input = await response.arrayBuffer();
+  if (!response.ok) return Result.err(failure(`http-${response.status}`));
+  if (Number(response.headers.get("content-length")) > 20_000_000)
+    return Result.err(failure("size"));
+  const data = await Result.tryPromise(() => response.arrayBuffer());
+  if (data.isErr()) return Result.err(failure("download"));
+  let input = data.value;
+  if (input.byteLength > 20_000_000 || (svg && input.byteLength !== a.size))
+    return Result.err(failure("size"));
   if (svg) {
-    if (input.byteLength !== a.size) panic("SVG size mismatch");
     const xml = new TextDecoder().decode(input);
-    const text = labels(xml);
-    if (text) return text;
-    input = new Uint8Array(await raster(xml)).buffer;
+    const text = Result.try(() => labels(xml));
+    if (text.isErr()) return Result.err(failure("svg-parse"));
+    if (text.value) return Result.ok(text.value);
+    const rendered = await Result.tryPromise(() => raster(xml));
+    if (rendered.isErr()) return Result.err(failure("svg-render"));
+    input = new Uint8Array(rendered.value).buffer;
   }
+  const pixels = await Result.tryPromise(() => decode(input));
+  if (pixels.isErr()) return Result.err(failure("decode"));
+  return Result.try({ try: () => recognize(engine, pixels.value), catch: () => failure("ocr") });
+}
+
+async function decode(input: ArrayBuffer) {
   const image = new Bun.Image(input, { maxPixels: 32_000_000 });
   const png = await image
     .resize(2048, 2048, { fit: "inside", withoutEnlargement: true })
     .png()
     .buffer();
-  const { width, height, data } = PNG.sync.read(png);
+  return PNG.sync.read(png);
+}
+
+function recognize(engine: OCREngine, { width, height, data }: PNG) {
   engine.loadImage({ width, height, data: new Uint8ClampedArray(data) });
   try {
     return engine

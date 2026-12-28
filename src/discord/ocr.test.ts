@@ -1,5 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 
+import { Result } from "better-result";
+
 import { createReader, readImage } from "./ocr.ts";
 import { labels, originalSvg, raster } from "./svg.ts";
 
@@ -24,12 +26,35 @@ test("OCR reads a drawing without embedded text using bundled English data", asy
         url: "https://cdn.discordapp.com/attachments/1/2/drawing.svg",
         proxy_url: "",
       }),
-    ).toBe("HELLO");
+    ).toEqual(Result.ok("HELLO"));
   } finally {
     download.mockRestore();
     engine.destroy();
   }
 }, 30_000);
+
+test("image failures distinguish a refused download from unreadable bytes", async () => {
+  const source = {
+    id: "2",
+    filename: "private.png",
+    size: 128,
+    url: "",
+    proxy_url: "https://media.discordapp.net/attachments/1/2/private.png?ex=123",
+  };
+  const engine = await createReader();
+  const download = spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response("private", { status: 403 }))
+    .mockResolvedValueOnce(new Response("invalid"));
+  try {
+    for (const reason of ["http-403", "decode"]) {
+      const result = await readImage(engine, source);
+      expect(result.isErr() && result.error.message).toBe(reason);
+    }
+  } finally {
+    download.mockRestore();
+    engine.destroy();
+  }
+});
 
 test("SVG labels exclude scripts and decorative metadata", async () => {
   expect(

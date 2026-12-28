@@ -159,14 +159,18 @@ export async function recognize(
     where not i.done and i.attempts<3 and m.channel_id in (select jsonb_array_elements_text(${ids}::text::jsonb)::bigint)
     group by i.message_id,m.channel_id order by min(i.attempts),i.message_id desc limit 60`;
   if (!jobs.length) return;
+  const failures = new Map<string, number>();
+  function recordFailure(reason: string) {
+    counts.ocrErrors++;
+    failures.set(reason, (failures.get(reason) ?? 0) + 1);
+  }
   const engine = await createReader();
   try {
     for (const { channel, id } of jobs) {
       if (Date.now() >= deadline) break;
       const verified = await exact(api, channel, id);
       if (verified.isErr()) {
-        counts.ocrErrors++;
-        console.warn("Cannot verify attachment", verified.error.code);
+        recordFailure(`discord-${verified.error.code}`);
         continue;
       }
       const m = verified.value;
@@ -180,9 +184,9 @@ export async function recognize(
       for (const { field_path, source } of images(m)) {
         if (Date.now() >= deadline) return;
         if (!pending.some((p) => p.field_path === field_path)) continue;
-        const recognized = await Result.tryPromise(() => readImage(engine, source));
+        const recognized = await readImage(engine, source);
         if (recognized.isErr()) {
-          counts.ocrErrors++;
+          recordFailure(recognized.error.message);
           await db`update organizer.images set attempts=attempts+1 where message_id=${id}
             and field_path=${field_path} and attachment_id=${source.id}`;
           continue;
@@ -204,6 +208,7 @@ export async function recognize(
       }
     }
   } finally {
+    if (failures.size) console.info("Image failures", Object.fromEntries(failures));
     engine.destroy();
   }
 }

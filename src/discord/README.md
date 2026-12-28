@@ -66,6 +66,8 @@ New channels start at the beginning. Each run rechecks the last seven days and u
 
 The worker checks up to 60 pending posts per run, reads [SVG labels](svg.ts) and uses [English Tesseract OCR](ocr.ts) for drawings and raster images. It stores attachment IDs and extracted text, discarding image bytes and signed download URLs. Errors retry up to three attempts. Check the backlog separately from the message scan timestamp.
 
+If a run fails, look for `Image failures` in its logs. The counts separate Discord lookups, HTTP status codes, download limits, SVG handling, decoding and OCR. An unsuccessful attachment can fail the run even after all message pages have committed. A later clean run can still leave images at the three-attempt limit.
+
 ```sql
 SELECT done, attempts, count(*) FROM organizer.images GROUP BY done, attempts;
 ```
