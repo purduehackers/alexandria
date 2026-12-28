@@ -77,8 +77,9 @@ Export `ALEXANDRIA_API_TOKEN`, `ALEXANDRIA_DATABASE_URL` and `ALEXANDRIA_GUILD_I
 The [query function](../api/query.ts) serves Wack Hacker at `POST /api/query` on the project's production domain. It has no schedule. Wack Hacker checks the requester’s Organizers role on the current Discord delivery. Anyone who can read the channel can see the reply. A bearer grants access to the full archive. Never put it in a client, prompt, log or preview.
 
 1. Give a dedicated database login the [reader grants](../src/database/reader.sql). Use its verified TLS URL for `ALEXANDRIA_READER_DATABASE_URL`.
-2. Keep the sync job’s `DISCORD_GUILD_ID` and set the same random `ALEXANDRIA_WACK_TOKEN` of at least 32 characters in both production services.
-3. Deploy the investigation modules with this endpoint before enabling the Wack Hacker archive tool. Check that an unauthenticated POST returns 401.
+2. Keep the sync job’s `DISCORD_GUILD_ID`. Generate a separate random credential for each Wack deployment. Use 32 to 1,024 printable ASCII characters without spaces.
+3. Set `ALEXANDRIA_WACK_TOKEN` on each Wack production deployment. In Alexandria, set `ALEXANDRIA_WACK_TOKEN` for Wack v2 and `ALEXANDRIA_WACK_V3_TOKEN` for Wack v3. Each credential works independently.
+4. Deploy Alexandria before enabling the archive tool. Verify a read with each credential and check that an unauthenticated POST returns 401. Remove a credential only after the corresponding deployment retires.
 
 The `investigate` action accepts the original question in `value` and optional [lead filters](../src/search/investigation/lead.ts). It returns one compact page per call. Open a message to retrieve the full source and Discord URL. Each HTTP request starts fresh. Use explicit anchors for follow-ups. The local interactive CLI also supports cached pagination.
 

@@ -44,6 +44,34 @@ test("authenticate before parsing content and keep worker credentials out of the
   ).toBe(413);
 });
 
+test("each Wack deployment can authenticate and retire its credential independently", async () => {
+  const next = "v".repeat(48);
+  const current = { ALEXANDRIA_WACK_V3_TOKEN: next };
+  const both = { ...credentials, ...current };
+  const read = async () => Result.ok("synthetic");
+  for (const key of [token, next])
+    expect((await handleQuery(send(sample, key), both, read)).status).toBe(200);
+  expect((await handleQuery(send(sample, next), current, read)).status).toBe(200);
+  expect((await handleQuery(send(sample), current, read)).status).toBe(401);
+  expect((await handleQuery(send(sample, next), credentials, read)).status).toBe(401);
+  for (const key of ["", "short", "a ".repeat(24), "a".repeat(1025), "x".repeat(48)]) {
+    const req = send(sample, key);
+    expect((await handleQuery(req, both, read)).status).toBe(401);
+    expect(req.bodyUsed).toBe(false);
+  }
+});
+
+test("a malformed deployment credential grants no access and leaves the other active", async () => {
+  const read = async () => Result.ok("synthetic");
+  for (const key of ["", "short", "a a".repeat(16), "a".repeat(1025)]) {
+    const invalid = { ALEXANDRIA_WACK_V3_TOKEN: key };
+    const both = { ...credentials, ...invalid };
+    expect((await handleQuery(send(sample, key), invalid, read)).status).toBe(503);
+    expect((await handleQuery(send(sample, key), both, read)).status).toBe(401);
+    expect((await handleQuery(send(sample), both, read)).status).toBe(200);
+  }
+});
+
 test("the API accepts compact, anchored, OCR, keyword and vector requests without caching", async () => {
   for (const input of [
     sample,
