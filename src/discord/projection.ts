@@ -1,32 +1,12 @@
 /** @fileoverview Keep capture and offline imports on the same Discord field paths. */
-type FileRef = { id: string; filename: string; content_type?: string | undefined };
-type Embed = {
-  title?: string | undefined;
-  description?: string | undefined;
-  footer?: { text: string } | undefined;
-  author?: { name: string } | undefined;
-  fields?: { name: string; value: string }[] | undefined;
-};
-type Snapshot<T> = {
-  message: {
-    content?: string | undefined;
-    embeds?: Embed[] | undefined;
-    attachments?: T[] | undefined;
-  };
-};
-type Message = {
-  id: string;
-  channel_id: string;
-  timestamp: string;
-  author: { id: string; username: string; global_name?: string | null | undefined };
-  content: string;
-  edited_timestamp?: string | null | undefined;
-  type: number;
-  message_reference?: { message_id?: string | undefined; type?: number | undefined } | undefined;
-  message_snapshots?: Snapshot<FileRef>[] | undefined;
-  mentions: { id: string }[];
-  embeds: Embed[];
-};
+import { MessageType, MessageReferenceType } from "discord-api-types/v10";
+
+import type { Message } from "./message.ts";
+
+type FileRef = Message["attachments"][number];
+type Embed = Message["embeds"][number];
+type Snapshot<T> = { message: { attachments?: T[] | undefined } };
+
 /** Link extracted text to the post that carries it. */
 export function project(m: Message) {
   const passages: { message_id: string; kind: string; field_path: string; body: string }[] = [];
@@ -68,8 +48,8 @@ export function project(m: Message) {
     display_name: m.author.global_name,
     body: m.content,
     edited_at: m.edited_timestamp,
-    reply_to: m.type === 19 ? ref?.message_id : undefined,
-    forwarded_from: ref?.type === 1 ? ref.message_id : undefined,
+    reply_to: m.type === MessageType.Reply ? ref?.message_id : undefined,
+    forwarded_from: ref?.type === MessageReferenceType.Forward ? ref.message_id : undefined,
     mentions: m.mentions.length ? m.mentions.map((u) => u.id) : undefined,
   };
   return { row, passages };
@@ -104,4 +84,19 @@ export function images<T extends FileRef>(m: {
       list(message.attachments ?? [], "message_snapshots[" + i + "].message."),
     ),
   ];
+}
+
+/** Both writers store stable attachment keys. Signed URLs stay in the download path. */
+export function projectPage(messages: Message[]) {
+  const page = messages.map(project);
+  const rows = JSON.stringify(page.map((p) => p.row));
+  const parts = JSON.stringify(page.flatMap((p) => p.passages));
+  const files = JSON.stringify(
+    messages.flatMap(images).map(({ message_id, field_path, attachment_id }) => ({
+      message_id,
+      field_path,
+      attachment_id,
+    })),
+  );
+  return { rows, parts, files };
 }

@@ -9,6 +9,7 @@ import { run } from "./worker.ts";
 test("rejects a connection without verified TLS", async () => {
   expect((await run("postgresql://localhost/db?sslmode=disable")).isErr()).toBe(true);
 });
+
 test("refuses to mix a different recipe into existing vectors", () => {
   const spec = { model, revision, dimensions: dimension, recipe: "q8/cls/l2/512/exact-utf8/v1" };
   expect(checkSpace(spec).isOk()).toBe(true);
@@ -22,6 +23,7 @@ test("refuses to mix a different recipe into existing vectors", () => {
   }
   expect(checkSpace().isErr()).toBe(true);
 });
+
 test("binds each output to the exact input and rejects corrupted or incomplete batches", async () => {
   const texts = [" first", "channel\n👋"];
   const inputs = texts.map((content) => ({ hash: digest(content), content }));

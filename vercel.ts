@@ -1,9 +1,6 @@
 import type { VercelConfig } from "@vercel/config/v1";
 
-import { job } from "./src/jobs.ts";
-
-const target = job(process.env.ALEXANDRIA_JOB);
-const embeddings = target.binary === "embeddings";
+import { discord, embeddings } from "./src/jobs/schedules.ts";
 
 export const config = {
   bunVersion: "1.5.x",
@@ -13,13 +10,20 @@ export const config = {
   buildCommand: "bun run build:vercel",
   outputDirectory: "public",
   functions: {
-    "api/worker.ts": {
+    "api/discord.ts": {
       maxDuration: 800,
       triggers: [{ type: "schedule/v1beta" }],
-      includeFiles: embeddings
-        ? "{cache/**,bin/embeddings,node_modules/{onnxruntime-node/{package.json,dist/**,bin/napi-v6/linux/x64/**},onnxruntime-common/**,sharp/**,@img/{sharp-linux-x64,sharp-libvips-linux-x64,colour}/**,detect-libc/**,semver/**}}"
-        : "bin/discord",
+      includeFiles: "bin/discord",
+    },
+    "api/embeddings.ts": {
+      maxDuration: 800,
+      triggers: [{ type: "schedule/v1beta" }],
+      includeFiles:
+        "{cache/**,bin/embeddings,node_modules/{onnxruntime-node/{package.json,dist/**,bin/napi-v6/linux/x64/**},onnxruntime-common/**,sharp/**,@img/{sharp-linux-x64,sharp-libvips-linux-x64,colour}/**,detect-libc/**,semver/**}}",
     },
   },
-  schedules: { [target.name]: { schedule: target.schedule, function: "api/worker" } },
+  schedules: {
+    [discord.name]: { schedule: discord.schedule, function: "api/discord" },
+    [embeddings.name]: { schedule: embeddings.schedule, function: "api/embeddings" },
+  },
 } satisfies VercelConfig;

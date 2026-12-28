@@ -15,6 +15,22 @@ jobs:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       - run: bun run format --check
+      - name: Check every Oxray and Oxclippy rule
+        run: |
+          bun --no-env-file - <<'CHECK'
+          import assert from "node:assert/strict";
+          import ox from "@rayhanadev/ox";
+          import clippy from "oxclippy";
+          import config from "./.oxlintrc.json";
+          for (const [prefix, plugin] of [["rayhanadev", ox], ["oxclippy", clippy]]) {
+            for (const rule of Object.keys(plugin.rules)) {
+              const key = `${prefix}/${rule}`;
+              assert(["error", "warn"].includes(config.rules[key]), key);
+            }
+          }
+          assert(config.options.typeAware && !config.overrides && !config.ignorePatterns);
+          CHECK
+          if git grep -nE '(oxlint|eslint|oxfmt)-(disable|ignore)|@ts-(ignore|nocheck)' -- '*.ts'; then exit 1; fi
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test

@@ -4,6 +4,6 @@ We use one package, lockfile, TypeScript configuration and test suite. The [API]
 
 [`bun compile`](https://bun.com/blog/bun-v1.5) emits native code ahead of time. It is experimental. Build on the target platform and run the binaries before promotion. Use the corresponding TypeScript entry point to investigate a compiler problem.
 
-Each Vercel project builds from the repository root. [`ALEXANDRIA_JOB`](../../src/jobs.ts) selects its executable, schedule and environment variable names. The [schedule handler](../../api/worker.ts) checks the schedule name before launching the binary. Keeping the projects separate limits the Discord bot token to capture and the model weights to indexing.
+One Vercel project builds both jobs so the schema, schedules and worker versions ship together. Separate [functions](../../api) keep the model weights out of the Discord bundle. Vercel exposes project variables to both handlers. The [launcher](../../src/jobs/run.ts) limits each child process to its own credentials.
 
 Only the embedding binary uses `--aot-allow-code-from-disk`. It loads native ONNX Runtime and Sharp libraries from its deployment package. Search sends query text to a local or SSH encoder over stdin. This keeps weights out of the search server.

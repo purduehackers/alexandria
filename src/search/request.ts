@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { id } from "../discord/message.ts";
+
 export const request = z
   .strictObject({
     action: z.enum(["search", "lexical", "discover", "context", "related"]),

@@ -43,16 +43,18 @@ flowchart TB
 
 ## Where the code lives
 
-| Module                          | What it owns                                                                        |
-| ------------------------------- | ----------------------------------------------------------------------------------- |
-| [Discord](../src/discord)       | Channel and thread scans, file imports, reconciliation, image text, and attribution |
-| [Database](../src/database)     | Connections, migrations, and grants                                                 |
-| [Embeddings](../src/embeddings) | The vector space, encoder, client, indexing, and coverage checks                    |
-| [Search](../src/search)         | Request validation, queries, ranking, discovery, and evaluation                     |
+| Module                                    | What it owns                                                                        |
+| ----------------------------------------- | ----------------------------------------------------------------------------------- |
+| [Discord](../src/discord/README.md)       | Channel and thread scans, file imports, reconciliation, image text, and attribution |
+| [Database](../src/database/README.md)     | Connections, migrations, and grants                                                 |
+| [Embeddings](../src/embeddings/README.md) | The vector space, encoder, client, indexing, and coverage checks                    |
+| [Search](../src/search/README.md)         | Request validation, queries, ranking, and discovery                                 |
+| [Evaluation](../src/evaluation/README.md) | Score ranked results against a set of known source IDs                              |
+| [Jobs](../src/jobs/README.md)             | Bind Vercel schedules to the compiled executables                                   |
 
-The [server](../src/server.ts) and [CLI](../src/cli.ts) both call [search](../src/search/search.ts). Neither the indexer nor the API imports the CLI. The [scheduled jobs](../src/jobs.ts) use the same database connections, field extraction, and embedding definitions as local runs.
+The [server](../src/server.ts) and [CLI](../src/cli.ts) both call [search](../src/search/search.ts). Neither the indexer nor the API imports the CLI. The [scheduled jobs](../src/jobs/schedules.ts) use the same database connections, field extraction, and embedding definitions as local runs.
 
-Vercel needs a function entry point in [api/worker.ts](../api/worker.ts). It passes each invocation to the appropriate compiled job. [Deployment](deployment.md) covers schedules and credentials.
+One Vercel project runs two private [functions](../api) from the same commit. [Deployment](deployment.md) covers schedules and credentials.
 
 ## Where the boundaries matter
 
@@ -61,4 +63,4 @@ Vercel needs a function entry point in [api/worker.ts](../api/worker.ts). It pas
 - A source edit immediately changes the live input hash. The former vector stops resolving to that version of the source.
 - Opening a conversation is an explicit read. Nearby posts are not automatically treated as replies or evidence.
 
-See [why the integrations are separate](decisions/001-runtime.md).
+See [the runtime decision](decisions/001-runtime.md).

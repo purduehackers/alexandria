@@ -67,6 +67,7 @@ export function labels(xml: string) {
 }
 
 let loaded: Promise<void> | undefined;
+
 /** Bound the rendered dimensions before passing the drawing to OCR. */
 export async function raster(xml: string) {
   const ready = await Result.tryPromise(async () => {

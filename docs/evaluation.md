@@ -9,6 +9,6 @@ A search for “Who chose the venue and why?” might find the booking confirmat
 | Complete sets at K | How many answerable questions returned every required source                     |
 | Answer sufficiency | Whether the retrieved material actually establishes the requested facts          |
 
-The [benchmark](benchmarks.md) calculates source recall and complete sets. It reports unanswerable questions separately. The other measures require a database inventory or a human review.
+The [benchmark](../src/evaluation/README.md) calculates source recall and complete sets. It reports unanswerable questions separately. The other measures require a database inventory or a human review.
 
 Use [the methodology](research/methodology.md) to compare experiments. Record alternate valid sources in the judgments. A shortlist can miss a known citation and still contain a better one.

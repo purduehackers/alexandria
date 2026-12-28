@@ -7,12 +7,12 @@
     "start": "./node_modules/.bin/bun src/server.ts",
     "dev": "./node_modules/.bin/bun --watch src/server.ts",
     "cli": "./node_modules/.bin/bun src/cli.ts",
-    "build": "sh src/build.sh",
-    "build:vercel": "sh src/build.sh vercel",
+    "build": "sh scripts/build.sh",
+    "build:vercel": "sh scripts/build.sh vercel",
     "model": "sh src/embeddings/fetch.sh",
     "test": "./node_modules/.bin/bun test src",
     "typecheck": "./node_modules/.bin/bun check",
-    "lint": "oxlint --deny-warnings",
+    "lint": "oxlint --deny-warnings --no-ignore src api vercel.ts",
     "format": "oxfmt"
   },
   "dependencies": {

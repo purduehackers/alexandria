@@ -10,7 +10,7 @@ bun run test
 bun run build
 ```
 
-[Oxray](https://github.com/rayhanadev/oxray) configures Oxlint and Oxfmt. Run `bun run format` to apply formatting. Warnings fail CI.
+[Oxray](https://github.com/rayhanadev/oxray) configures Oxlint and Oxfmt. Run `bun run format` to apply formatting. Warnings fail CI. The workflow checks every rule exported by Oxray and Oxclippy and rejects inline suppressions.
 
 Explain what changed and how you tested it. For a search change, report both recovered and displaced sources at the same result limit. For a schema change, explain how we'll migrate the data already in PlanetScale.
 

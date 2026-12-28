@@ -7,57 +7,28 @@ import { withDatabase } from "../database/connection.ts";
 import { id } from "../discord/message.ts";
 import { encode } from "../embeddings/client.ts";
 import { registry, space } from "../embeddings/space.ts";
+import { citation, timeline, type Row } from "./citations.ts";
 import { Discovery } from "./discovery.ts";
+import { plans } from "./keywords.ts";
 import { BODY, FIELD, SEED, DENSE, CONTEXT } from "./queries.ts";
-import {
-  type Row,
-  type Citation,
-  valid,
-  append,
-  citation,
-  fuse,
-  link,
-  plans,
-  render,
-} from "./rank.ts";
+import { append, fuse, render, candidateLimit } from "./rank.ts";
 import { type Query } from "./request.ts";
 
 async function keywords(db: SQL, sql: string, queries: string[]) {
   const seen = new Map<string, Row>();
   for (const plan of queries) {
-    const rows = await db.unsafe<Row[]>(sql, [plan, 100]).values();
+    const rows = await db.unsafe<Row[]>(sql, [plan, candidateLimit]).values();
     append(rows, seen);
-    if (seen.size === 100) break;
+    if (seen.size === candidateLimit) break;
   }
   return [...seen.values()];
 }
-async function dense(db: SQL, vector: string, seed = "0") {
-  const fetchRows = (n: number) => db.unsafe<Row[]>(DENSE, [vector, space, n, seed, 100]).values();
-  const rows = await fetchRows(200);
-  return rows.length === 100 ? rows : await fetchRows(0);
-}
 
-/** Require one seed and preserve direct replies even when they fall outside the time window. */
-export function timeline(rows: Citation[], seed: string) {
-  const seen = new Set<string>();
-  const lines: string[] = [];
-  for (const row of rows) {
-    if (
-      !valid(row) ||
-      !["seed", "parent", "before", "after", "reply"].includes(row.source) ||
-      seen.has(row.id) ||
-      (row.source === "seed") !== (row.id === seed) ||
-      !/(Z|[+-]\d\d:\d\d)$/u.test(row.time) ||
-      !Number.isFinite(Date.parse(row.time))
-    )
-      return Result.err(failure("Invalid conversation row."));
-    seen.add(row.id);
-    lines.push(
-      `[${row.source === "seed" ? "▶ SEED" : row.source}] ${row.kind}  ·  ${row.time}\n   ${row.text}\n   ${link(row)}\n`,
-    );
-  }
-  if (!seen.has(seed)) return Result.err(failure("No archived message for that ID."));
-  return Result.ok(lines.join("\n"));
+async function dense(db: SQL, vector: string, seed = "0") {
+  const fetchRows = (n: number) =>
+    db.unsafe<Row[]>(DENSE, [vector, space, n, seed, candidateLimit]).values();
+  const rows = await fetchRows(candidateLimit * 2);
+  return rows.length === candidateLimit ? rows : await fetchRows(0);
 }
 
 async function ranked(db: SQL, cfg: Settings, guild: string, text: string, hybrid: boolean) {
@@ -78,13 +49,14 @@ async function ranked(db: SQL, cfg: Settings, guild: string, text: string, hybri
   if (near.isErr()) return near;
   return Result.ok(fuse([...body, ...field, ...near.value].map((row) => citation(row, guild))));
 }
+
 async function execute(db: SQL, cfg: Settings, { action, value }: Query) {
   const guild = cfg.ALEXANDRIA_GUILD_ID ?? "";
   if (!id(guild)) return Result.err(failure("Set ALEXANDRIA_GUILD_ID."));
   if (action === "context") {
-    const rows = await db.unsafe<Row[]>(CONTEXT, [value]).values();
+    const context = await db.unsafe<Row[]>(CONTEXT, [value]).values();
     return timeline(
-      rows.map((row) => citation(row, guild)),
+      context.map((row) => citation(row, guild)),
       value,
     );
   }
@@ -111,6 +83,7 @@ async function execute(db: SQL, cfg: Settings, { action, value }: Query) {
   const hits = await ranked(db, cfg, guild, value, action === "search");
   return hits.isErr() ? hits : Result.ok(render(hits.value));
 }
+
 /** The CLI and loopback API use the same search path. */
 export function search(cfg: Settings, q: Query) {
   return withDatabase(cfg, (db) => execute(db, cfg, q));

@@ -10,10 +10,12 @@ import { search } from "./search/search.ts";
 function reject(status: number, error: string) {
   return Response.json({ error }, { status });
 }
+
 /** Reject control characters and empty credentials. */
 export function validToken(token: string) {
   return /^[!-~]{1,1024}$/u.test(token);
 }
+
 /** Authenticate before reading the body. Never pass import or sync to the engine. */
 export async function handle(req: Request, token: string, cfg: Settings) {
   const path = URL.parse(req.url)?.pathname;
@@ -41,7 +43,7 @@ export async function handle(req: Request, token: string, cfg: Settings) {
 if (import.meta.main) {
   const token = Bun.env.ALEXANDRIA_API_TOKEN ?? "",
     port = Number(Bun.env.ALEXANDRIA_PORT ?? 8787);
-  if (!validToken(token) || !Number.isInteger(port) || port < 1 || port > 65535) {
+  if (!validToken(token) || !Number.isInteger(port) || port < 1 || port > 65_535) {
     console.error("Set ALEXANDRIA_API_TOKEN and a valid port.");
     process.exitCode = 1;
   } else {

@@ -1,12 +1,20 @@
+/** @fileoverview Validate the pinned ONNX files before encoding local queries or scheduled batches. */
 import { endianness } from "node:os";
 import { join } from "node:path";
 
 import { env, pipeline } from "@huggingface/transformers";
-/** @fileoverview Validate the pinned ONNX files before encoding local queries or scheduled batches. */
 import { Result, panic } from "better-result";
 import { z } from "zod";
 
-import { model, revision, dimension, digest, prefix as queryPrefix, weightHash } from "./space.ts";
+import {
+  batchSize,
+  model,
+  revision,
+  dimension,
+  digest,
+  prefix as queryPrefix,
+  weightHash,
+} from "./space.ts";
 
 const config = {
   "config.json": "fa73f90bf92c8cace1fbcb709626306f2bdbc9ea3e5b5f94b440df9b6aa56350",
@@ -78,12 +86,12 @@ async function main() {
     await modelPath(join(import.meta.dir, "../.."));
     return receipt;
   }
-  const raw = await Result.tryPromise(() => Bun.stdin.json());
+  const payload = await Result.tryPromise(() => Bun.stdin.json());
   const batch = z
     .array(z.string().refine((text) => text.trim().length > 0))
     .min(1)
-    .max(256)
-    .safeParse(raw.isOk() ? raw.value : undefined);
+    .max(batchSize)
+    .safeParse(payload.isOk() ? payload.value : undefined);
   if (!batch.success) panic("Invalid encoder input");
   const items = batch.data;
   const encoder = await openEncoder(join(import.meta.dir, "../.."));

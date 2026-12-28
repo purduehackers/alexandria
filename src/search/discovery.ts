@@ -1,5 +1,15 @@
 /** @fileoverview Track distinct statements and reformulate searches using only earlier cited passages. */
-import { filler, link, valid, type Citation } from "./rank.ts";
+import { link, valid, type Citation } from "./citations.ts";
+import { filler } from "./keywords.ts";
+import { resultLimit } from "./rank.ts";
+
+const roundLimit = 3;
+
+function mentionLabel(together: number, total: number) {
+  if (together === 2) return "repeated";
+  if (together) return "one mention";
+  return total ? "only separate mentions" : "missing";
+}
 
 function words(text: string) {
   const out = new Set<string>();
@@ -12,6 +22,7 @@ function words(text: string) {
   return [...out];
 }
 type Source = Citation & { terms: string[]; round: number; lead: boolean };
+
 function distinct(source: Source) {
   return source.text.trim().toLowerCase();
 }
@@ -81,7 +92,7 @@ export class Discovery {
     if (!this.terms.length) return "No terms available to refine.";
     if (this.question.includes('"')) return "Preserved the quoted search.";
     if (!this.weakest(this.subject())) return "Two linked mentions per term.";
-    if (this.searches.length >= 3) return "Three-search limit reached.";
+    if (this.searches.length >= roundLimit) return "Three-search limit reached.";
     if (this.searches.length > 1 && !this.added) return "No new messages in the follow-up.";
     return "";
   }
@@ -103,12 +114,12 @@ export class Discovery {
     for (const q of options) if (q && !previous.has(words(q).sort().join(" "))) return q;
     return "";
   }
-  record(rows: Citation[]) {
+  record(matches: Citation[]) {
     const q = this.next();
     if (!q) return;
     this.searches.push(q);
     this.added = 0;
-    for (const row of rows.slice(0, 12)) {
+    for (const row of matches.slice(0, resultLimit)) {
       if (!valid(row) || /\p{Cc}/u.test(row.text)) {
         this.rejected++;
         continue;
@@ -130,7 +141,7 @@ export class Discovery {
   }
   report() {
     const lines = [
-      `Evidence search · ${this.searches.length}/3 searches · ${this.sources.length} messages`,
+      `Evidence search · ${this.searches.length}/${roundLimit} searches · ${this.sources.length} messages`,
     ];
     for (const [i, q] of this.searches.entries()) lines.push(`Search ${i + 1}  ${q}`);
     const next = this.next();
@@ -145,14 +156,7 @@ export class Discovery {
       const refs = this.witnesses(term, anchor);
       if (refs.length) linked++;
       const all = refs.length ? refs : this.witnesses(term);
-      const label =
-        refs.length === 2
-          ? "repeated"
-          : refs.length
-            ? "one mention"
-            : all.length
-              ? "only separate mentions"
-              : "missing";
+      const label = mentionLabel(refs.length, all.length);
       lines.push([`  ${term}  ${label}`, ...all].join(" "));
     }
     lines.push(this.coverage(anchor, linked));

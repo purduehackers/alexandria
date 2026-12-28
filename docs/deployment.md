@@ -1,13 +1,13 @@
 # Deployment
 
-Both Vercel projects use the root of `purduehackers/alexandria`, the same [build](../src/build.sh), and one [configuration](../vercel.ts). Set `ALEXANDRIA_JOB` for every environment. The [job definition](../src/jobs.ts) chooses which binary to build and which schedule to register. Keep credentials in production only.
+The [Alexandria project](https://vercel.com/purdue-hackers/alexandria) builds both private jobs from `main` in [one build](../scripts/build.sh). [vercel.ts](../vercel.ts) registers the schedules. Vercel routes each event to a separate function with an 800-second limit.
 
-| Vercel project          | ALEXANDRIA_JOB | Schedule                | UTC               |
-| ----------------------- | -------------- | ----------------------- | ----------------- |
-| `ph-organizer-sync`     | `discord`      | `organizer-sync`        | Every hour at :00 |
-| `alexandria-embeddings` | `embeddings`   | `alexandria-embeddings` | Every hour at :15 |
+| Hourly (UTC) | Schedule                | Function                               | Executable       | Production settings                                                      |
+| ------------ | ----------------------- | -------------------------------------- | ---------------- | ------------------------------------------------------------------------ |
+| :00          | `organizer-sync`        | [api/discord](../api/discord.ts)       | `bin/discord`    | [Discord scope, token and capture URL](../src/discord/README.md#setup)   |
+| :15          | `alexandria-embeddings` | [api/embeddings](../api/embeddings.ts) | `bin/embeddings` | [Application database URL](../src/embeddings/README.md#storage-contract) |
 
-Each project runs [api/worker.ts](../api/worker.ts) with its own credentials. The embedding project never receives the bot token. A push to `main` builds production from GitHub. Preview builds can probe the binaries without reading the archive.
+The functions share the project's environment. The [launcher](../src/jobs/run.ts) checks the schedule name and passes each executable only its [listed variables](../src/jobs/schedules.ts). Keep secrets in production only. Preview builds check OCR and encode a test string without connecting to Discord or PlanetScale.
 
 Both jobs run in `iad1`. The offset usually lets capture finish before indexing. If it runs longer, the next pass collects any missed inputs.
 
@@ -41,22 +41,24 @@ After applying the [migrations](../src/database/migrations), create dedicated lo
 - Apply [application grants](../src/database/application.sql) for `alexandria_app`. It reads the source tables and can insert vectors. A search-only deployment can omit the insert privilege.
 - Use the schema owner for migrations. Avoid storing owner credentials in application configuration.
 
-## Message capture
+## Checking the jobs
 
-Follow the [Vercel setup](discord.md). The worker runs at the top of each hour. It writes to a single Discord server's database and uses an explicit channel scope. Keep the schedule private. Check the capture logs and OCR queue separately.
+From a checkout linked to `purdue-hackers/alexandria`, check both execution histories. Compare the Discord scan and OCR counts with the [image queue](../src/discord/README.md#verify-and-operate). A scan can finish while images are still pending.
 
-## Embedding worker
-
-Set `ALEXANDRIA_DATABASE_URL` in production on the [embedding project](embeddings.md). The compiled worker uses the verified weights bundled at build time. It needs no SSH host, Discord credentials or inference service.
+```sh
+vercel schedules list --json
+vercel schedules executions list organizer-sync --json
+vercel schedules executions list alexandria-embeddings --json
+```
 
 For maintenance, you can run a manual pass with the same database lock and a [configured encoder](getting-started.md#search-by-meaning).
 
 ```sh
-./bin/worker
+./bin/alexandria sync
 ./bin/alexandria status
 ```
 
-A run processes at most eight batches of 256 unique inputs. The lock prevents overlapping runs. Each batch inserts in a single statement. After an interruption the next run checks for remaining hashes. A full run can leave more work for the next hour. Check `status` for coverage.
+The [embedding worker](../src/embeddings/README.md) can leave unfinished batches for the next hour. Check `status` for the number of missing input hashes.
 
 ## Search API
 
@@ -64,7 +66,7 @@ The [HTTP server](api.md) starts with `bun start`. It listens on loopback by def
 
 ## Monitoring and rollback
 
-From the linked Vercel project directory, run `vercel schedules executions list SCHEDULE --json`. Check the terminal execution and the worker counts. A ready deployment only confirms that a build succeeded. On a regression, promote the last working deployment for that project, then check its next execution and database progress.
+A ready deployment means the build succeeded. Check the terminal execution state for both schedules and the database counts. A rollback changes both jobs together. Promote a deployment that contains both functions, then check their schedule targets and executions again.
 
 ## Local container
 

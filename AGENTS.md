@@ -9,6 +9,7 @@ Read the [architecture](docs/architecture.md) before changing search or indexing
 - Record research in [research](docs/research/README.md). Do not add domain-specific branches that solve individual benchmark questions.
 
 <!-- oxray:comments:start -->
+
 ## Error handling
 
 - Return `Result.err` for expected failures that callers can handle.
@@ -59,4 +60,5 @@ If the ASD-STE100 skill is available, use it when you write or revise substantia
 - Review each change before you run `oxlint --fix-suggestions`.
 - Replace diagnostic placeholders with project-specific names and types.
 - Run Oxfmt and Oxlint after each correction.
+
 <!-- oxray:comments:end -->

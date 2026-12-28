@@ -25,7 +25,14 @@ A search combines exact matches with posts that use different wording. For quest
 
 ## Working on Alexandria
 
-We use one Bun application for [Discord capture](src/discord), [embedding](src/embeddings), [storage](src/database), and [search](src/search). The [HTTP API](docs/api.md) serves queries. Two [scheduled jobs](docs/deployment.md) keep the index up to date. The [CLI](src/cli.ts) is useful for inspecting individual messages and testing imports.
+One [Vercel project](docs/deployment.md) runs two hourly jobs. The [search API](docs/api.md) runs on a trusted machine. Start with the module that owns the change.
+
+| Module                                 | What happens there                                                                          |
+| -------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Discord](src/discord/README.md)       | Read channels and threads, reconcile edits, and extract image text at the top of each hour. |
+| [Database](src/database/README.md)     | Store originals, references and passages in PostgreSQL. Define indexes and database roles.  |
+| [Embeddings](src/embeddings/README.md) | At 15 minutes past the hour, encode missing text and reuse vectors for identical inputs.    |
+| [Search](src/search/README.md)         | Combine keyword and semantic matches, follow leads and link results to Discord.             |
 
 The code is [MIT licensed](LICENSE). The Discord history is private. The [development guide](docs/getting-started.md) assumes access to Purdue Hackers infrastructure. Tests use synthetic data and run without credentials.
 

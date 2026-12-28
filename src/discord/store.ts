@@ -1,7 +1,8 @@
 import type { SQL } from "bun";
 import type { APIMessage } from "discord-api-types/v10";
 
-import { project, images } from "./projection.ts";
+import { projectPage } from "./projection.ts";
+
 /** Publish a new generation in the same transaction as the changed page. */
 export async function bump(db: SQL) {
   await db`update organizer.archive set generation='sync:'||gen_random_uuid()::text,
@@ -10,16 +11,7 @@ export async function bump(db: SQL) {
 
 /** Reconcile previews separately because Discord can populate them without changing the edit timestamp. */
 export async function save(db: SQL, messages: APIMessage[]) {
-  const page = messages.map(project);
-  const rows = JSON.stringify(page.map((p) => p.row));
-  const parts = JSON.stringify(page.flatMap((p) => p.passages));
-  const files = JSON.stringify(
-    messages.flatMap(images).map(({ message_id, field_path, attachment_id }) => ({
-      message_id,
-      field_path,
-      attachment_id,
-    })),
-  );
+  const { rows, parts, files } = projectPage(messages);
   const ids = JSON.stringify(messages.map((m) => m.id));
   return db.begin(async (tx) => {
     const changed = await tx`insert into organizer.messages as m

@@ -15,7 +15,7 @@ bun start
 
 Check `http://127.0.0.1:8787/health` in a browser. Use `bun run dev` for automatic restarts while editing. Keep the same token in the terminal used for [API requests](api.md).
 
-`bun run build` compiles the server, CLI, benchmark, manual indexer and both scheduled jobs. The first build downloads the pinned model and needs curl. It tests OCR and the encoder without reading Discord or PlanetScale. The native server is `./bin/server`.
+`bun run build` compiles the server, CLI, benchmark and both scheduled jobs. The first build downloads the pinned model and needs curl. It tests OCR and the encoder without reading Discord or PlanetScale. The native server is `./bin/server`.
 
 ## Connect to our database
 
@@ -34,7 +34,7 @@ Restart the server and try a keyword search using the [API guide](api.md). Use `
 
 ## Search by meaning
 
-`search` and `discover` need an encoder for the question. Use the team's encoder host or [run the encoder locally](embeddings.md). Set `ALEXANDRIA_RUNTIME` and `ALEXANDRIA_ENCODER` to absolute paths on that host. For a remote machine, set `ALEXANDRIA_HOST` to its SSH destination.
+`search` and `discover` need an encoder for the question. Use the team's encoder host or [run the encoder locally](../src/embeddings/README.md#encoding-queries). Set `ALEXANDRIA_RUNTIME` and `ALEXANDRIA_ENCODER` to absolute paths on that host. For a remote machine, set `ALEXANDRIA_HOST` to its SSH destination.
 
 For one-off checks from a terminal, use the same search functions without starting the server.
 
@@ -65,4 +65,4 @@ For a full test setup, point `psql` at the test database with a role that can in
 
 After the migrations succeed, point `ALEXANDRIA_CONFIG` at a separate configuration with the test database URL, an [import role](deployment.md#database-roles), and the test server ID. Check for conflicting environment overrides. The application requires a trusted TLS connection. Set `PGSSLROOTCERT` if the database uses a private CA.
 
-Use `./bin/alexandria preview CHANNEL_ID FILE` to inspect a Discord JSON page offline before importing it with `./bin/alexandria import CHANNEL_ID NAME FILE`. The [ingestion guide](ingestion.md) explains how the importer handles edits and attachments.
+Use `./bin/alexandria preview CHANNEL_ID FILE` to inspect a Discord JSON page offline before importing it with `./bin/alexandria import CHANNEL_ID NAME FILE`. The [ingestion guide](../src/discord/README.md#reconciliation) explains how the importer handles edits and attachments.

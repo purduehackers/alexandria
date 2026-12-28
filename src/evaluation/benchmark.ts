@@ -4,6 +4,7 @@ import { Result } from "better-result";
 import { failure } from "../config.ts";
 
 type Pair = { id: string; wanted: Set<string>; seen: Set<string> };
+
 function parse(text: string, queries: Map<string, Pair>, file: "gold" | "ranked", k: number) {
   if (!text) return Result.ok();
   for (const [line, row] of text
@@ -34,6 +35,7 @@ function parse(text: string, queries: Map<string, Pair>, file: "gold" | "ranked"
 function rate(n: number, total: number) {
   return total ? `${n / total} (${n}/${total})` : "n/a (0/0)";
 }
+
 /** Count unanswerable queries separately. Validate trailing ranks even beyond the cutoff. */
 export function evaluate(gold: string, ranked: string, k: number) {
   if (!Number.isSafeInteger(k) || k <= 0) return Result.err(failure("Expected a positive cutoff."));

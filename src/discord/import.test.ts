@@ -1,7 +1,10 @@
 import { test, expect } from "bun:test";
 
+import { Result } from "better-result";
+
 import { parsePage, preview } from "./import.ts";
-import { images, project } from "./projection.ts";
+import { images, project, projectPage } from "./projection.ts";
+
 const post = {
   id: "2",
   channel_id: "1",
@@ -36,6 +39,7 @@ test("a reply keeps the author, target and mentions", () => {
   expect(row.mentions).toEqual(["5"]);
   expect(row.forwarded_from).toBeUndefined();
 });
+
 test("forwarded text and image IDs retain their original field paths", () => {
   const page = parsePage([forwarded], "1");
   if (page.isErr()) return expect.unreachable();
@@ -50,6 +54,7 @@ test("forwarded text and image IDs retain their original field paths", () => {
     "Messages 1 · Linked passages 3 · Attachments 1 · Images 1",
   );
 });
+
 test("preview omits signed URLs and terminal controls", () => {
   const page = parsePage([forwarded], "1");
   if (page.isErr()) return expect.unreachable();
@@ -59,6 +64,7 @@ test("preview omits signed URLs and terminal controls", () => {
   expect(text).not.toContain("private");
   expect(text).not.toContain("\u001b");
 });
+
 test("reject cross-channel, duplicate and structurally incomplete imports", () => {
   for (const data of [
     [post, post],
@@ -68,4 +74,21 @@ test("reject cross-channel, duplicate and structurally incomplete imports", () =
     {},
   ])
     expect(parsePage(data, "1").isErr()).toBe(true);
+});
+
+test("page projection stores stable image keys without signed URLs", () => {
+  const page = projectPage([forwarded]);
+  const files = Result.try(() => JSON.parse(page.files));
+  expect(files).toEqual(
+    Result.ok([
+      {
+        message_id: "2",
+        attachment_id: "4",
+        field_path: "message_snapshots[0].message.attachments[0]",
+      },
+    ]),
+  );
+  expect(page.parts).toContain('"body":"quote"');
+  expect(page.rows).toContain('"forwarded_from":"8"');
+  expect(JSON.stringify(page)).not.toContain("https://private");
 });

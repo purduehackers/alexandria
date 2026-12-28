@@ -2,7 +2,9 @@ import { test, expect } from "bun:test";
 
 import { command, encode, vectors } from "./client.ts";
 import { dimension, digest, model, revision, weightHash, prefix } from "./space.ts";
+
 const items = ["café\n😊"];
+
 function payload(value: number) {
   const bytes = Buffer.alloc(dimension * 4);
   bytes.writeFloatLE(value, 0);
@@ -22,6 +24,7 @@ function payload(value: number) {
     sha256: digest(bytes),
   };
 }
+
 test("vector receipts bind exact input, dimensions, weights, mode and bytes", () => {
   const good = payload(1);
   expect(vectors(items, "query", good).isOk()).toBe(true);
@@ -38,10 +41,12 @@ test("vector receipts bind exact input, dimensions, weights, mode and bytes", ()
   ])
     expect(vectors(items, "query", { ...good, ...patch }).isErr()).toBe(true);
 });
+
 test("reject nonfinite or unnormalized vectors even when the digest matches", () => {
   for (const value of [NaN, Infinity, 0, 0.5])
     expect(vectors(items, "query", payload(value)).isErr()).toBe(true);
 });
+
 test("local and SSH encoders isolate environment and escape paths", () => {
   const cfg = {
     ALEXANDRIA_RUNTIME: "/bin/bun",
@@ -60,6 +65,7 @@ test("local and SSH encoders isolate environment and escape paths", () => {
   expect(remote.value.cmd.at(-1)).toContain("'" + "/a b/c'\"'\"'d.ts'");
   expect(remote.value.env).not.toHaveProperty("ALEXANDRIA_DATABASE_URL");
 });
+
 test("invalid batches fail before starting the encoder", async () => {
   for (const inputs of [[], [" "], Array<string>(257).fill("x")])
     expect((await encode({}, inputs, "document")).isErr()).toBe(true);

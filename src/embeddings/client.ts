@@ -3,7 +3,16 @@ import { Result } from "better-result";
 import { z } from "zod";
 
 import { failure, type Settings } from "../config.ts";
-import { model, revision, dimension as size, prefix, digest, weightHash } from "./space.ts";
+import {
+  batchSize,
+  model,
+  revision,
+  dimension as size,
+  prefix,
+  digest,
+  weightHash,
+} from "./space.ts";
+
 const receipt = z.object({
   model: z.literal(model),
   revision: z.literal(revision),
@@ -20,6 +29,7 @@ const receipt = z.object({
   inputSha256: z.string(),
 });
 type Mode = "query" | "document";
+
 /** The child has no database or API secrets. SSH requires shell quoting on the remote side. */
 export function command(cfg: Settings, mode: Mode) {
   const runtime = cfg.ALEXANDRIA_RUNTIME,
@@ -44,6 +54,7 @@ export function command(cfg: Settings, mode: Mode) {
   const { PATH, HOME, SSH_AUTH_SOCK, TMPDIR } = Bun.env;
   return Result.ok({ cmd, env: { PATH, HOME, SSH_AUTH_SOCK, TMPDIR } });
 }
+
 /** Refuse corrupt outputs before a vector enters a search or insert. */
 export function vectors(input: string[], mode: Mode, payload: unknown) {
   const parsed = receipt.safeParse(payload);
@@ -61,20 +72,21 @@ export function vectors(input: string[], mode: Mode, payload: unknown) {
   const bytes = Buffer.from(r.data, "base64");
   if (bytes.length !== input.length * size * 4 || digest(bytes) !== r.sha256) return invalid;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
-  const rows: string[] = [];
+  const output: string[] = [];
   for (let row = 0; row < input.length; row++) {
     const values = Array.from({ length: size }, (_, i) =>
       view.getFloat32((row * size + i) * 4, true),
     );
     const norm = Math.hypot(...values);
     if (!Number.isFinite(norm) || Math.abs(norm - 1) > 1e-5) return invalid;
-    rows.push(JSON.stringify(values));
+    output.push(JSON.stringify(values));
   }
-  return Result.ok(rows);
+  return Result.ok(output);
 }
+
 /** Bound encoder input, process time, and the number of expected output rows. */
 export async function encode(cfg: Settings, items: string[], mode: Mode) {
-  if (!items.length || items.length > 256 || items.some((s) => !s.trim()))
+  if (!items.length || items.length > batchSize || items.some((s) => !s.trim()))
     return Result.err(failure("Invalid encoder input."));
   const args = command(cfg, mode);
   if (args.isErr()) return args;
@@ -85,7 +97,7 @@ export async function encode(cfg: Settings, items: string[], mode: Mode) {
         stdin: new Blob([JSON.stringify(items)]),
         stdout: "pipe",
         stderr: "ignore",
-        timeout: 150000,
+        timeout: 150_000,
       });
       const [code, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
       return { code, output };

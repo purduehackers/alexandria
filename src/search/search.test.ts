@@ -1,10 +1,11 @@
 import { test, expect } from "bun:test";
 
 import { clean, id } from "../discord/message.ts";
+import { type Citation, type Row, timeline, valid } from "./citations.ts";
 import { Discovery } from "./discovery.ts";
-import { type Citation, type Row, append, fuse, plans, render, valid } from "./rank.ts";
+import { plans } from "./keywords.ts";
+import { append, fuse, render } from "./rank.ts";
 import { request } from "./request.ts";
-import { timeline } from "./search.ts";
 
 function row(key: number, text = "Café lease", source = "body"): Citation {
   return {
@@ -143,9 +144,9 @@ test("a third query can learn a repeated location only from prior sources", () =
 });
 
 test("different sources prompt different follow-up terms", () => {
-  const next = (text: string) => {
+  const next = (excerpt: string) => {
     const loop = new Discovery("Which turbine blade failed?");
-    loop.record([row(1, text)]);
+    loop.record([row(1, excerpt)]);
     return loop.next();
   };
   expect(next("A turbine blade is loose")).toBe("turbine failed");

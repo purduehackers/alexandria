@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { SQL } from "bun";
 
 import { failure, type Settings } from "../config.ts";
+
 /** Require a verified database connection, also for a private CA. */
 export async function database(
   connection: string | undefined,
@@ -25,7 +26,7 @@ export async function database(
             ? { application_name: "alexandria-worker" }
             : {
                 TimeZone: "America/Indiana/Indianapolis",
-                statement_timeout: 60000,
+                statement_timeout: 60_000,
                 application_name: "alexandria",
               },
         connectionTimeout: 12,

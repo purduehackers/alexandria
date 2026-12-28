@@ -5,44 +5,9 @@ import { z } from "zod";
 
 import { failure } from "../config.ts";
 import { CHANNEL, CHANGED, CLEAN, IMAGES, PASSAGES } from "./import-sql.ts";
-import { id, snowflake, clean } from "./message.ts";
-import { images, project } from "./projection.ts";
+import { id, clean, message, type Message } from "./message.ts";
+import { images, project, projectPage } from "./projection.ts";
 
-const file = z.object({ id: snowflake, filename: z.string(), content_type: z.string().optional() });
-const embed = z.object({
-  title: z.string().optional(),
-  description: z.string().optional(),
-  footer: z.object({ text: z.string() }).optional(),
-  author: z.object({ name: z.string() }).optional(),
-  fields: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
-});
-const message = z.object({
-  id: snowflake,
-  channel_id: snowflake,
-  timestamp: z.string(),
-  type: z.number(),
-  author: z.object({ id: snowflake, username: z.string(), global_name: z.string().nullish() }),
-  content: z.string(),
-  edited_timestamp: z.string().nullish(),
-  mentions: z.array(z.object({ id: snowflake })),
-  message_reference: z
-    .object({ message_id: snowflake.optional(), type: z.number().optional() })
-    .optional(),
-  message_snapshots: z
-    .array(
-      z.object({
-        message: z.object({
-          content: z.string().optional(),
-          embeds: z.array(embed).optional(),
-          attachments: z.array(file).optional(),
-        }),
-      }),
-    )
-    .optional(),
-  embeds: z.array(embed),
-  attachments: z.array(file),
-});
-type Message = z.output<typeof message>;
 /** Reject mixed channels and duplicate IDs before writing to the database. */
 export function parsePage(data: unknown, channel: string) {
   const parsed = z.array(message).safeParse(data);
@@ -61,17 +26,10 @@ function label(path: string) {
   if (path.endsWith(".content")) return "Forwarded text";
   const prefix = path.startsWith("embeds") ? "Embed" : "Forwarded embed";
   const suffix = path.split(".").at(-1);
-  return (
-    prefix +
-    " " +
-    (suffix === "text"
-      ? "footer"
-      : suffix === "name" && path.endsWith("author.name")
-        ? "author"
-        : suffix === "name"
-          ? "field"
-          : suffix)
-  );
+  if (suffix === "text") return prefix + " footer";
+  if (path.endsWith("author.name")) return prefix + " author";
+  if (suffix === "name") return prefix + " field";
+  return prefix + " " + suffix;
 }
 
 /** Inspect offline sources without displaying download URLs. */
@@ -110,25 +68,14 @@ export function preview(messages: Message[], channel: string) {
 /** Load the accepted edits and their derived records in the same transaction. */
 export async function ingest(db: SQL, messages: Message[], channel: string, name: string) {
   if (!name.trim()) return Result.err(failure("Provide a channel name."));
-  const page = messages.map(project);
-  const files = JSON.stringify(
-    messages.flatMap((m) =>
-      images(m).map(({ message_id, field_path, attachment_id }) => ({
-        message_id,
-        field_path,
-        attachment_id,
-      })),
-    ),
-  );
+  const { rows, parts, files } = projectPage(messages);
   const count = await db.begin(async (tx) => {
     const labels = await tx.unsafe(CHANNEL, [channel, name]);
-    const changed = await tx.unsafe<{ id: string }[]>(CHANGED, [
-      JSON.stringify(page.map((p) => p.row)),
-    ]);
+    const changed = await tx.unsafe<{ id: string }[]>(CHANGED, [rows]);
     if (changed.length) {
       const ids = JSON.stringify(changed.map((m) => m.id));
       await tx.unsafe(CLEAN, [ids, files]);
-      await tx.unsafe(PASSAGES, [JSON.stringify(page.flatMap((p) => p.passages)), ids]);
+      await tx.unsafe(PASSAGES, [parts, ids]);
       await tx.unsafe(IMAGES, [files, ids]);
     }
     if (changed.length || labels.length)
