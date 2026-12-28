@@ -2,8 +2,8 @@
 
 Read the [architecture](docs/architecture.md) before changing search or indexing. Use Bun 1.5.0 for development and native builds.
 
-- Keep retrieval in [src](src) so the CLI and server agree. Share field extraction and vector contracts with the scheduled jobs.
-- Run `bun run typecheck`, `bun run lint`, `bun run format --check`, `bun test src` and `bun run build`. Test changed Vercel workers from their own directories in [deploy/discord](deploy/discord) and [deploy/bge](deploy/bge).
+- Keep capture in [Discord](src/discord), vectors in [embeddings](src/embeddings), database access in [database](src/database), and retrieval in [search](src/search). Keep command parsing out of shared modules.
+- Use one root install. Run `bun run typecheck`, `bun run lint`, `bun run format --check`, `bun run test` and `bun run build`. The build probes both workers.
 - Never check in community records, private queries, embeddings, credentials or local paths. Use synthetic inputs for tests and docs.
 - Keep model revisions, query prefixes, normalization and document recipes explicit. Treat a change of space as a migration.
 - Record research in [research](docs/research/README.md). Do not add domain-specific branches that solve individual benchmark questions.

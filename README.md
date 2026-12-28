@@ -1,34 +1,37 @@
 # Alexandria
 
-Alexandria searches years of conversations in the [Purdue Hackers](https://purduehackers.com) Discord and links each result back to the original message.
+Alexandria makes the [Purdue Hackers](https://purduehackers.com) Discord searchable by the people who run it.
 
-We built it because we kept losing the reasoning behind decisions. An announcement might tell us when a new schedule took effect. To find out _why_ we changed it, we'd have to remember who was involved, which channels they used, and what they called the event at the time.
+An announcement might tell us when a schedule changed. To find out _why_, we used to have to remember who was involved, which channel they used, and what they called the event at the time. We tried keeping a wiki. Decisions changed faster than we could write them down.
 
-We tried keeping a wiki. It was hard to keep up with, especially when a decision changed a few days later. With Alexandria we can look up the discussion when we need it.
+Alexandria indexes the conversations themselves. When someone asks a question, it brings back the original messages, dates, and links so we can read what happened.
 
-## How search works
-
-We index messages from selected channels and threads, including text from link previews and images. The CLI and HTTP API share a [search engine](docs/retrieval.md) written in TypeScript and compiled with [Bun](https://bun.com/). It combines keyword matches with messages that express the same idea in different words.
+## How it works
 
 ```mermaid
 flowchart LR
-    D[Discord] -->|Hourly sync| P[(PostgreSQL)]
+    D[Discord messages and threads] --> I[Capture edits, replies and image text]
+    I --> P[(PostgreSQL)]
     P --> T[Keyword search with TIN]
-    P --> V[Semantic search with pgvector]
-    T --> R[Ranked messages]
-    V --> R
-    R --> C[Excerpts and Discord links]
+    P --> E[Encode new text]
+    E --> V[Semantic search with pgvector]
+    T --> S[Rank and follow leads]
+    V --> S
+    S --> A[Search API]
+    A --> R[Excerpts and Discord links]
 ```
 
-The [`discover` command](docs/evidence-loop.md) can run two more searches using clues from the first results. It returns the messages it found and flags parts of the question that may still need a closer look. It doesn't generate an answer.
+A search combines exact matches with posts that use different wording. For questions that span several conversations, [discovery](docs/evidence-loop.md) can run two more searches based on what the first results leave unresolved. Open a result to check its replies and surrounding discussion.
 
 ## Working on Alexandria
 
-The code is available under the [MIT license](LICENSE). Our Discord history is private. You can build and test the search tools without database access. The setup and deployment guides are for the Purdue Hackers team and assume access to our infrastructure.
+We use one Bun application for [Discord capture](src/discord), [embedding](src/embeddings), [storage](src/database), and [search](src/search). The [HTTP API](docs/api.md) serves queries. Two [scheduled jobs](docs/deployment.md) keep the index up to date. The [CLI](src/cli.ts) is useful for inspecting individual messages and testing imports.
 
-With Bun 1.5.0 installed, run `bun install --frozen-lockfile` and `bun run build`. Start with `./bin/alexandria --help`.
+The code is [MIT licensed](LICENSE). The Discord history is private. The [development guide](docs/getting-started.md) assumes access to Purdue Hackers infrastructure. Tests use synthetic data and run without credentials.
 
-- [Development setup](docs/getting-started.md) covers the local build, offline tests, and connecting to our database.
-- [Architecture](docs/architecture.md) explains how messages, images, and embeddings get indexed.
-- [Contributing](.github/CONTRIBUTING.md) covers the workspace and how we evaluate search changes.
-- [Deployment](docs/deployment.md) covers the scheduled jobs we run.
+```sh
+bun install --frozen-lockfile
+bun run test
+```
+
+See the [architecture](docs/architecture.md) for the full data flow and [contributing guide](.github/CONTRIBUTING.md) for how we test changes.

@@ -1,24 +1,21 @@
 # Developing Alexandria at Purdue Hackers
 
-You can build the CLI and run the tests without private data. To search our Discord history, ask the team for read access to the existing PlanetScale database. The scheduled jobs already import messages and compute embeddings. You don't need a Discord bot token or a new database to work on search.
+The scheduled jobs already collect messages and compute embeddings. For search development, use read access to the team's PlanetScale database. You can run the tests and check the server without a Discord token or database credentials.
 
-## Build and test locally
+## Run locally
 
-Use [Bun 1.5.0](https://bun.com/blog/bun-v1.5). The two Vercel projects have independent lockfiles. Install all three for the full lint and test suite.
+Use [Bun 1.5.0](https://bun.com/blog/bun-v1.5) at the repository root.
 
 ```sh
 bun install --frozen-lockfile
-(cd deploy/discord && bun install --frozen-lockfile)
-(cd deploy/bge && bun install --frozen-lockfile)
-bun run typecheck
-bun run lint
-bun run format --check
-bun test src
-bun run build
-./bin/alexandria --help
+bun run test
+export ALEXANDRIA_API_TOKEN="$(openssl rand -hex 32)"
+bun start
 ```
 
-`bun compile` builds the CLI, HTTP server, manual embedding worker and benchmark for the current machine. For fast edits use `bun run start --help` or `bun src/cli.ts`. See the [runtime notes](decisions/001-runtime.md) for platform-specific dependencies.
+Check `http://127.0.0.1:8787/health` in a browser. Use `bun run dev` for automatic restarts while editing. Keep the same token in the terminal used for [API requests](api.md).
+
+`bun run build` compiles the server, CLI, benchmark, manual indexer and both scheduled jobs. The first build downloads the pinned model and needs curl. It tests OCR and the encoder without reading Discord or PlanetScale. The native server is `./bin/server`.
 
 ## Connect to our database
 
@@ -31,25 +28,23 @@ mkdir -p "$HOME/.config/alexandria"
 (umask 077 && cp -n .env.example "$HOME/.config/alexandria/worker.env")
 ```
 
-Set `ALEXANDRIA_DATABASE_URL` to the direct PostgreSQL connection URL and `ALEXANDRIA_GUILD_ID` to our Discord server ID. Despite the filename, the CLI and worker both read `worker.env`. Set `ALEXANDRIA_CONFIG` to use another file. Environment variables override values in the file.
+Set `ALEXANDRIA_DATABASE_URL` to the direct PostgreSQL connection URL and `ALEXANDRIA_GUILD_ID` to our Discord server ID. The server and local tools read `worker.env` on startup. Set `ALEXANDRIA_CONFIG` to use another file. Environment variables override values in the file.
 
-Start with a phrase you remember. Copy a message ID from the results to open the surrounding conversation.
-
-```sh
-./bin/alexandria lexical '"office hours"'
-./bin/alexandria context MESSAGE_ID
-```
+Restart the server and try a keyword search using the [API guide](api.md). Use `context` with a message ID to open the surrounding conversation.
 
 ## Search by meaning
 
-`search` and `discover` need an encoder for the question. Use the team's encoder host or [run the encoder locally](../deploy/bge/README.md). Set `ALEXANDRIA_RUNTIME` and `ALEXANDRIA_ENCODER` to the absolute paths of Bun and `embed.ts` on the machine running the encoder. For a remote machine, set `ALEXANDRIA_HOST` to its SSH destination.
+`search` and `discover` need an encoder for the question. Use the team's encoder host or [run the encoder locally](embeddings.md). Set `ALEXANDRIA_RUNTIME` and `ALEXANDRIA_ENCODER` to absolute paths on that host. For a remote machine, set `ALEXANDRIA_HOST` to its SSH destination.
+
+For one-off checks from a terminal, use the same search functions without starting the server.
 
 ```sh
-./bin/alexandria search "When did we change the schedule?"
-./bin/alexandria discover "Why did we change the schedule?"
+bun run cli lexical '"office hours"'
+bun run cli context MESSAGE_ID
+bun run cli discover "Why did we change the schedule?"
 ```
 
-For the local HTTP interface, see [the API guide](api.md). For changes to ranking, see [how we evaluate results](evaluation.md).
+See [how we evaluate results](evaluation.md) before changing retrieval.
 
 ## Testing imports or schema changes
 
@@ -62,12 +57,12 @@ For a full test setup, point `psql` at the test database with a role that can in
 ```sh
 (
   set -e
-  for migration in deploy/migrations/*.sql; do
+  for migration in src/database/migrations/*.sql; do
     psql -X -v ON_ERROR_STOP=1 -f "$migration"
   done
 )
 ```
 
-After the migrations succeed, point `ALEXANDRIA_CONFIG` at a separate configuration with the test database URL, an [import role](deployment.md#database-roles), and the test server ID. Check for conflicting environment overrides. The CLI requires a trusted TLS connection. Set `PGSSLROOTCERT` if the database uses a private CA.
+After the migrations succeed, point `ALEXANDRIA_CONFIG` at a separate configuration with the test database URL, an [import role](deployment.md#database-roles), and the test server ID. Check for conflicting environment overrides. The application requires a trusted TLS connection. Set `PGSSLROOTCERT` if the database uses a private CA.
 
 Use `./bin/alexandria preview CHANNEL_ID FILE` to inspect a Discord JSON page offline before importing it with `./bin/alexandria import CHANNEL_ID NAME FILE`. The [ingestion guide](ingestion.md) explains how the importer handles edits and attachments.

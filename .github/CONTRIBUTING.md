@@ -1,24 +1,16 @@
 # Working on Alexandria
 
-Start with the [development guide](../docs/getting-started.md). The test suite runs offline once the dependencies are installed.
-
-- [src](../src) contains the CLI, local HTTP server, manual worker, benchmark and shared search code.
-- [deploy](../deploy) contains the two Vercel jobs, database migrations, and local deployment tools.
-- [docs](../docs) covers the system and [retrieval research](../docs/research).
-
-## Before opening a pull request
+Start with the [development guide](../docs/getting-started.md). Run commands at the repository root. Keep tests beside the behavior they cover. The [architecture guide](../docs/architecture.md) maps each part of the application to its source.
 
 ```sh
 bun run typecheck
 bun run lint
 bun run format --check
-bun test src
+bun run test
 bun run build
 ```
 
 [Oxray](https://github.com/rayhanadev/oxray) configures Oxlint and Oxfmt. Run `bun run format` to apply formatting. Warnings fail CI.
-
-Run the tests and build for any worker you changed. See [Discord](../deploy/discord) and [embeddings](../deploy/bge).
 
 Explain what changed and how you tested it. For a search change, report both recovered and displaced sources at the same result limit. For a schema change, explain how we'll migrate the data already in PlanetScale.
 

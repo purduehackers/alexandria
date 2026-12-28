@@ -1,11 +1,13 @@
 /** @fileoverview Route commands before loading credentials. Offline inspection never opens the database. */
 import { Result } from "better-result";
 
-import { indexMissing } from "../deploy/bge/index.ts";
-import { settings, request, failure, type Settings } from "./core.ts";
-import { encode } from "./encoder.ts";
-import { parsePage, preview, ingest } from "./import.ts";
-import { withDatabase, search, status } from "./search.ts";
+import { settings, failure } from "./config.ts";
+import { withDatabase } from "./database/connection.ts";
+import { parsePage, preview, ingest } from "./discord/import.ts";
+import { status } from "./embeddings/indexing.ts";
+import { sync } from "./embeddings/sync.ts";
+import { request } from "./search/request.ts";
+import { search } from "./search/search.ts";
 
 const usage = `Alexandria — find the original Discord conversation.
 
@@ -19,11 +21,6 @@ const usage = `Alexandria — find the original Discord conversation.
   alexandria status                     Count indexed inputs and pending work
   alexandria sync                       Index up to 2,048 missing inputs
 `;
-
-/** Run one bounded pass using the configured local or SSH encoder. */
-export function sync(cfg: Settings) {
-  return withDatabase(cfg, (db) => indexMissing(db, (texts) => encode(cfg, texts, "document")));
-}
 
 async function run(args: string[]) {
   const [action = "help", value = "", name = "", path = ""] = args;

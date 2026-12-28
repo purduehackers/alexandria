@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "types": ["bun"],
+    "typeRoots": ["./node_modules/@types"],
     "target": "ES2023",
     "lib": ["ESNext"],
     "module": "ESNext",
@@ -13,5 +14,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "api/**/*.ts", "vercel.ts"]
 }

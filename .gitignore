@@ -13,4 +13,6 @@
 .DS_Store
 node_modules/
 .vercel/
-/deploy/bge/cache/
+/cache/
+/dist/
+/public/

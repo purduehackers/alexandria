@@ -1,11 +1,13 @@
 # Deployment
 
-The Purdue Hackers Vercel team runs two projects from `purduehackers/alexandria`. Each has its own root, lockfile and production credentials. A push to `main` publishes production builds. Preview builds compile and probe the workers without production secrets.
+Both Vercel projects use the root of `purduehackers/alexandria`, the same [build](../src/build.sh), and one [configuration](../vercel.ts). Set `ALEXANDRIA_JOB` for every environment. The [job definition](../src/jobs.ts) chooses which binary to build and which schedule to register. Keep credentials in production only.
 
-| Project                 | Root                                | Private schedule        | UTC               |
-| ----------------------- | ----------------------------------- | ----------------------- | ----------------- |
-| `ph-organizer-sync`     | [deploy/discord](../deploy/discord) | `organizer-sync`        | Every hour at :00 |
-| `alexandria-embeddings` | [deploy/bge](../deploy/bge)         | `alexandria-embeddings` | Every hour at :15 |
+| Vercel project          | ALEXANDRIA_JOB | Schedule                | UTC               |
+| ----------------------- | -------------- | ----------------------- | ----------------- |
+| `ph-organizer-sync`     | `discord`      | `organizer-sync`        | Every hour at :00 |
+| `alexandria-embeddings` | `embeddings`   | `alexandria-embeddings` | Every hour at :15 |
+
+Each project runs [api/worker.ts](../api/worker.ts) with its own credentials. The embedding project never receives the bot token. A push to `main` builds production from GitHub. Preview builds can probe the binaries without reading the archive.
 
 Both jobs run in `iad1`. The offset usually lets capture finish before indexing. If it runs longer, the next pass collects any missed inputs.
 
@@ -33,21 +35,21 @@ sequenceDiagram
 
 ## Database roles
 
-After applying the [migrations](../deploy/migrations), create dedicated logins outside Git. Use a direct PostgreSQL connection for session-level locks. Grant only the access needed by each service.
+After applying the [migrations](../src/database/migrations), create dedicated logins outside Git. Use a direct PostgreSQL connection for session-level locks. Grant only the access needed by each service.
 
-- Apply [capture grants](../deploy/discord/grants.sql) for `alexandria_sync`. Use that role for scheduled ingestion or an authorized file import.
-- Apply [application grants](../deploy/grants.sql) for `alexandria_app`. It reads the source tables and can insert vectors. A search-only deployment can omit the insert privilege.
+- Apply [capture grants](../src/database/capture.sql) for `alexandria_sync`. Use that role for scheduled ingestion or an authorized file import.
+- Apply [application grants](../src/database/application.sql) for `alexandria_app`. It reads the source tables and can insert vectors. A search-only deployment can omit the insert privilege.
 - Use the schema owner for migrations. Avoid storing owner credentials in application configuration.
 
 ## Message capture
 
-Follow the [Vercel setup](../deploy/discord/README.md). The worker runs at the top of each hour. It writes to a single Discord server's database and uses an explicit channel scope. Keep the schedule private. Check the capture logs and OCR queue separately.
+Follow the [Vercel setup](discord.md). The worker runs at the top of each hour. It writes to a single Discord server's database and uses an explicit channel scope. Keep the schedule private. Check the capture logs and OCR queue separately.
 
 ## Embedding worker
 
-Set `ALEXANDRIA_DATABASE_URL` in production on the [embedding project](../deploy/bge/README.md). The compiled worker uses the verified weights bundled at build time. It needs no SSH host, Discord credentials or inference service.
+Set `ALEXANDRIA_DATABASE_URL` in production on the [embedding project](embeddings.md). The compiled worker uses the verified weights bundled at build time. It needs no SSH host, Discord credentials or inference service.
 
-The CLI can run a manual pass with the same database lock and a [configured encoder](getting-started.md#search-by-meaning).
+For maintenance, you can run a manual pass with the same database lock and a [configured encoder](getting-started.md#search-by-meaning).
 
 ```sh
 ./bin/worker
@@ -58,7 +60,7 @@ A run processes at most eight batches of 256 unique inputs. The lock prevents ov
 
 ## Search API
 
-The [HTTP server](api.md) is optional. It listens on loopback and requires a bearer token for search. It does not perform per-user Discord permission checks. Keep it on a trusted machine.
+The [HTTP server](api.md) starts with `bun start`. It listens on loopback by default and requires a bearer token for search. It does not perform per-user Discord permission checks. Keep it on a trusted machine.
 
 ## Monitoring and rollback
 
@@ -66,4 +68,4 @@ From the linked Vercel project directory, run `vercel schedules executions list 
 
 ## Local container
 
-`docker compose -f deploy/compose.yaml run --build --rm search lexical "meeting"` runs the compiled CLI with exported database and guild settings. The image contains the four native applications and an SSH client. For semantic queries, configure the encoder separately. Keep credentials and host keys outside the build context.
+Export `ALEXANDRIA_API_TOKEN`, `ALEXANDRIA_DATABASE_URL` and `ALEXANDRIA_GUILD_ID`. Run `docker compose up --build` from the repository root. The container runs the compiled API and publishes only on `127.0.0.1:8787`. Keyword and context requests work without a model. To use a remote encoder, configure SSH authentication and host keys in the container separately.

@@ -4,10 +4,5 @@
 !tsconfig.json
 !src/
 !src/**
-!deploy/
-!deploy/bge/
-!deploy/bge/index.ts
-!deploy/discord/
-!deploy/discord/projection.ts
 **/.env*
 **/*.env

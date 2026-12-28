@@ -25,8 +25,8 @@ flowchart TB
         Missing -->|Yes| Reuse[Reuse existing vector]
     end
     subgraph Retrieval
-        CLI[CLI] --> Engine[Shared search engine]
-        HTTP[Local HTTP API] --> Engine
+        HTTP[Search API] --> Engine[Shared search engine]
+        CLI[Terminal tools] --> Engine
         Engine --> Lex[Keyword candidates]
         Engine --> Dense[Semantic candidates]
         TIN --> Lex
@@ -41,18 +41,18 @@ flowchart TB
     end
 ```
 
-## Entry points
+## Where the code lives
 
-| Component                            | Responsibility                                                                      |
-| ------------------------------------ | ----------------------------------------------------------------------------------- |
-| [CLI](../src/cli.ts)                 | Preview and import Discord JSON, inspect conversations, search and trigger indexing |
-| [HTTP server](api.md)                | Expose the read operations over authenticated loopback HTTP                         |
-| [Embedding service](../deploy/bge)   | Index missing embeddings on Vercel                                                  |
-| [Manual worker](../src/worker.ts)    | Run one bounded pass locally                                                        |
-| [Discord service](../deploy/discord) | Fetch channel history, reconcile old messages and read images on a schedule         |
-| [Benchmark](benchmarks.md)           | Compare ranked source IDs against a reference set                                   |
+| Module                          | What it owns                                                                        |
+| ------------------------------- | ----------------------------------------------------------------------------------- |
+| [Discord](../src/discord)       | Channel and thread scans, file imports, reconciliation, image text, and attribution |
+| [Database](../src/database)     | Connections, migrations, and grants                                                 |
+| [Embeddings](../src/embeddings) | The vector space, encoder, client, indexing, and coverage checks                    |
+| [Search](../src/search)         | Request validation, queries, ranking, discovery, and evaluation                     |
 
-The [engine](../src/search.ts) coordinates these operations. The two scheduled services deploy independently. They share the [SQL schema](data-model.md). The local encoder reads texts on stdin and returns vectors with a receipt. Neither adapter needs a public inference endpoint.
+The [server](../src/server.ts) and [CLI](../src/cli.ts) both call [search](../src/search/search.ts). Neither the indexer nor the API imports the CLI. The [scheduled jobs](../src/jobs.ts) use the same database connections, field extraction, and embedding definitions as local runs.
+
+Vercel needs a function entry point in [api/worker.ts](../api/worker.ts). It passes each invocation to the appropriate compiled job. [Deployment](deployment.md) covers schedules and credentials.
 
 ## Where the boundaries matter
 

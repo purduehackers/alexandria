@@ -1,6 +1,0 @@
-.env*
-*.test.ts
-*.sql
-README.md
-
-dist/

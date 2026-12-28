@@ -44,4 +44,4 @@ flowchart TB
 
 Deleting a message removes its live mappings. Unreferenced hashes and vectors can remain stored. Deleting derived data permanently requires checking for remaining users of each hash and handling backups separately.
 
-The [migrations](../deploy/migrations) use a dimension check against the model registry. The running encoder uses a single 384-dimensional configuration. Supporting a second live encoder also requires a compatible query adapter and explicit selection.
+The [migrations](../src/database/migrations) use a dimension check against the model registry. The running encoder uses a single 384-dimensional configuration. Supporting a second live encoder also requires a compatible query adapter and explicit selection.

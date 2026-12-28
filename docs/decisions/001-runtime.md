@@ -1,9 +1,9 @@
-# Bun and native builds
+# One Bun application
 
-We use Bun 1.5.0 for TypeScript, tests, PostgreSQL and the local HTTP server. The CLI and server call the same search functions. Our two scheduled jobs each have their own Vercel root so the Discord job can run without model weights and the embedding job never receives a Discord token.
+We use one package, lockfile, TypeScript configuration and test suite. The [API](../../src/server.ts) and [terminal commands](../../src/cli.ts) call the same [search functions](../../src/search/search.ts). The ingestion and embedding jobs run independently so search stays available during updates.
 
-[`bun compile`](https://bun.com/blog/bun-v1.5) emits native code ahead of time. It's experimental. Build on the target platform and run the binaries before promotion. If a compiler update breaks a path, run the corresponding TypeScript entry point under the pinned Bun version while investigating.
+[`bun compile`](https://bun.com/blog/bun-v1.5) emits native code ahead of time. It is experimental. Build on the target platform and run the binaries before promotion. Use the corresponding TypeScript entry point to investigate a compiler problem.
 
-Vercel calls a small managed Bun schedule handler. It verifies the invocation with `@vercel/schedules` and starts the compiled worker. The build selects our pinned Linux compiler even when the install environment has another Bun version.
+Each Vercel project builds from the repository root. [`ALEXANDRIA_JOB`](../../src/jobs.ts) selects its executable, schedule and environment variable names. The [schedule handler](../../api/worker.ts) checks the schedule name before launching the binary. Keeping the projects separate limits the Discord bot token to capture and the model weights to indexing.
 
-The embedding worker loads ONNX Runtime and Sharp from the deployment package. Native dependencies need their matching Linux binaries, so that worker alone enables `--aot-allow-code-from-disk`. The CLI sends queries to an encoder over stdin locally or through SSH. This keeps model weights out of the search binaries.
+Only the embedding binary uses `--aot-allow-code-from-disk`. It loads native ONNX Runtime and Sharp libraries from its deployment package. Search sends query text to a local or SSH encoder over stdin. This keeps weights out of the search server.

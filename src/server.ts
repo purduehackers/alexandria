@@ -3,8 +3,9 @@ import { timingSafeEqual } from "node:crypto";
 
 import { Result } from "better-result";
 
-import { request, settings, type Settings } from "./core.ts";
-import { search } from "./search.ts";
+import { settings, type Settings } from "./config.ts";
+import { request } from "./search/request.ts";
+import { search } from "./search/search.ts";
 
 function reject(status: number, error: string) {
   return Response.json({ error }, { status });
@@ -47,7 +48,7 @@ if (import.meta.main) {
     const cfg = await settings();
     const started = Result.try(() =>
       Bun.serve({
-        hostname: "127.0.0.1",
+        hostname: Bun.env.ALEXANDRIA_BIND === "0.0.0.0" ? "0.0.0.0" : "127.0.0.1",
         port,
         maxRequestBodySize: 4096,
         development: false,
