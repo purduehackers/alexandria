@@ -1,6 +1,6 @@
 # Capturing conversations
 
-There are two ways to add messages. The [Blood importer](../pkg/ingestion) takes a JSON array from a single Discord channel or thread. The [Vercel service](../deploy/vercel/README.md) follows selected channels over time and processes images. They share message IDs and database tables.
+There are two ways to add messages. The [CLI importer](../src/import.ts) takes a JSON array from a single Discord channel or thread. The [Vercel service](../deploy/discord/README.md) follows selected channels over time and processes images. They share message IDs and database tables.
 
 ```mermaid
 sequenceDiagram

@@ -1,0 +1,31 @@
+{
+  "name": "@purduehackers/alexandria",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "mkdir -p bin && bun compile src/cli.ts --outfile bin/alexandria && bun compile src/server.ts --outfile bin/server && bun compile src/benchmark.ts --outfile bin/benchmark && bun compile src/worker.ts --outfile bin/worker",
+    "check": "bun check",
+    "test": "bun test src",
+    "start": "bun src/cli.ts",
+    "format": "oxfmt",
+    "lint": "oxlint --deny-warnings"
+  },
+  "dependencies": {
+    "better-result": "^3",
+    "zod": "4"
+  },
+  "devDependencies": {
+    "@rayhanadev/ox": "0.4.0",
+    "@types/bun": "^1.5.0",
+    "oxclippy": "^0.2.0",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "^7"
+  },
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "packageManager": "bun@1.5.0"
+}

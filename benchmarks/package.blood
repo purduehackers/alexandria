@@ -1,6 +1,0 @@
-Package {
-    name: "benchmarks"
-    entry: "benchmarks.main"
-    deps: [Dep { name: "evaluation" }]
-    caps: [.Fs, .Env, .Stdio]
-}

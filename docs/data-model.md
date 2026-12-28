@@ -35,13 +35,13 @@ flowchart TB
 
 `alexandria.inputs` exposes the body, a second version prefixed by channel name and a newline, and individual passages. `documents` maps each source to a SHA-256 hash of exact UTF-8 input bytes. The primary key of `embeddings` is the pair of model space and input hash. Many messages can use one vector while retaining separate source links.
 
-| Change | Work required |
-| --- | --- |
-| Repeated text, a database move, index rebuild or new ranking weights | Reuse stored vectors |
-| Edited text or newly extracted OCR | Encode the changed inputs if their hashes are absent |
-| Channel rename | Check the channel-prefixed forms again |
-| New model weights, dimensions, pooling or document recipe | Create a separate space and backfill its documents before switching queries |
+| Change                                                               | Work required                                                               |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Repeated text, a database move, index rebuild or new ranking weights | Reuse stored vectors                                                        |
+| Edited text or newly extracted OCR                                   | Encode the changed inputs if their hashes are absent                        |
+| Channel rename                                                       | Check the channel-prefixed forms again                                      |
+| New model weights, dimensions, pooling or document recipe            | Create a separate space and backfill its documents before switching queries |
 
 Deleting a message removes its live mappings. Unreferenced hashes and vectors can remain stored. Deleting derived data permanently requires checking for remaining users of each hash and handling backups separately.
 
-The [migrations](../migrations) use a dimension check against the model registry. The running encoder uses a single 384-dimensional configuration. Supporting a second live encoder also requires a compatible query adapter and explicit selection.
+The [migrations](../deploy/migrations) use a dimension check against the model registry. The running encoder uses a single 384-dimensional configuration. Supporting a second live encoder also requires a compatible query adapter and explicit selection.

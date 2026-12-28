@@ -22,7 +22,7 @@ flowchart LR
 
 1. **Words.** The query parser keeps quoted phrases together and removes common filler outside quotes. Unquoted searches try stronger co-occurrence first and fill remaining places with broader matches. TIN ranks messages and extracted passages separately.
 2. **Meaning.** The encoder maps a question into the same space as the stored documents, using its query prefix. PostgreSQL ranks by cosine distance. The best body, channel-prefixed body or linked passage represents each original message.
-3. **Fusion.** Each list contributes at most 100 distinct messages. A source at position *r* contributes `1 / (60 + r)` once per list, starting at one. The sum determines the final rank. Descending message ID breaks ties.
+3. **Fusion.** Each list contributes at most 100 distinct messages. A source at position _r_ contributes `1 / (60 + r)` once per list, starting at one. The sum determines the final rank. Descending message ID breaks ties.
 
 The CLI shows the first matching excerpt and all contributing ranks. A match in another representation can explain a result even if the displayed excerpt lacks a term. Follow the link for the complete original.
 

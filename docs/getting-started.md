@@ -1,24 +1,28 @@
 # Developing Alexandria at Purdue Hackers
 
-You can build the CLI and run the tests offline. To search our Discord history, ask the team for read access to the existing PlanetScale database. The scheduled jobs already import messages and compute embeddings. You don't need a Discord bot token or a new database to work on search.
+You can build the CLI and run the tests without private data. To search our Discord history, ask the team for read access to the existing PlanetScale database. The scheduled jobs already import messages and compute embeddings. You don't need a Discord bot token or a new database to work on search.
 
 ## Build and test locally
 
-Install [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23) and Clang 16 or newer. From the repository root, run
+Use [Bun 1.5.0](https://bun.com/blog/bun-v1.5). The two Vercel projects have independent lockfiles. Install all three for the full lint and test suite.
 
 ```sh
-blood check
-blood lint
-blood test
-blood build cli.main -o alexandria
-./alexandria preview 1200000000000000000 examples/discord/messages.json
+bun install --frozen-lockfile
+(cd deploy/discord && bun install --frozen-lockfile)
+(cd deploy/bge && bun install --frozen-lockfile)
+bun run check
+bun run lint
+bun run format --check
+bun test src
+bun run build
+./bin/alexandria --help
 ```
 
-The [example](../examples/discord/README.md) contains three invented messages. Look for “Pack the copper tape.” It comes from a link preview. This command reads the file and prints the extracted text without writing to a database.
+`bun compile` builds the CLI, HTTP server, manual embedding worker and benchmark for the current machine. For fast edits use `bun run start --help` or `bun src/cli.ts`. See the [runtime notes](decisions/001-runtime.md) for platform-specific dependencies.
 
 ## Connect to our database
 
-Install libpq with `brew install libpq` on macOS or the `libpq5` package on Debian. Use libpq 16 or newer for system certificate support on Linux.
+Alexandria uses Bun's built-in PostgreSQL driver. Use a direct URL with `sslmode=verify-full`.
 
 If you don't already have a configuration file, copy the [template](../.env.example) outside the checkout.
 
@@ -32,8 +36,8 @@ Set `ALEXANDRIA_DATABASE_URL` to the direct PostgreSQL connection URL and `ALEXA
 Start with a phrase you remember. Copy a message ID from the results to open the surrounding conversation.
 
 ```sh
-./alexandria lexical '"office hours"'
-./alexandria context MESSAGE_ID
+./bin/alexandria lexical '"office hours"'
+./bin/alexandria context MESSAGE_ID
 ```
 
 ## Search by meaning
@@ -41,15 +45,15 @@ Start with a phrase you remember. Copy a message ID from the results to open the
 `search` and `discover` need an encoder for the question. Use the team's encoder host or [run the encoder locally](../deploy/bge/README.md). Set `ALEXANDRIA_RUNTIME` and `ALEXANDRIA_ENCODER` to the absolute paths of Bun and `embed.ts` on the machine running the encoder. For a remote machine, set `ALEXANDRIA_HOST` to its SSH destination.
 
 ```sh
-./alexandria search "When did we change the schedule?"
-./alexandria discover "Why did we change the schedule?"
+./bin/alexandria search "When did we change the schedule?"
+./bin/alexandria discover "Why did we change the schedule?"
 ```
 
-For the local HTTP interface, see [the API guide](../apps/server/README.md). For changes to ranking, see [how we evaluate results](evaluation.md).
+For the local HTTP interface, see [the API guide](api.md). For changes to ranking, see [how we evaluate results](evaluation.md).
 
 ## Testing imports or schema changes
 
-Use an **empty test database** for the steps below. Keep the example data out of our shared database.
+Use an **empty test database** for the steps below. Keep test data out of our shared database.
 
 Full search requires [TIN](https://planetscale.com/changelog/tin-text-search) and [pgvector](https://github.com/pgvector/pgvector). For local development, [Lead](https://github.com/planetscale/lead) implements the TIN SQL interface. For imports and conversation context alone, plain PostgreSQL with migrations 001, 002, and 006 is enough.
 
@@ -58,18 +62,12 @@ For a full test setup, point `psql` at the test database with a role that can in
 ```sh
 (
   set -e
-  for migration in migrations/*.sql; do
+  for migration in deploy/migrations/*.sql; do
     psql -X -v ON_ERROR_STOP=1 -f "$migration"
   done
 )
 ```
 
-After all migrations succeed, point `ALEXANDRIA_CONFIG` at a separate test configuration with the test database URL, an [import role](deployment.md#database-roles), and the example guild ID from the template. Check for conflicting environment overrides. The CLI requires a trusted TLS connection. Set `PGSSLROOTCERT` if the database uses a private CA.
+After the migrations succeed, point `ALEXANDRIA_CONFIG` at a separate configuration with the test database URL, an [import role](deployment.md#database-roles), and the test server ID. Check for conflicting environment overrides. The CLI requires a trusted TLS connection. Set `PGSSLROOTCERT` if the database uses a private CA.
 
-```sh
-./alexandria import 1200000000000000000 lanterns examples/discord/messages.json
-./alexandria context 1300000000000000002
-./alexandria lexical '"copper tape"'
-```
-
-The first import adds three messages. Running it again adds zero. The phrase search should find the link preview. To test indexing, switch to the application role, configure the encoder, and run `./alexandria sync` followed by `./alexandria status`. See [deployment](deployment.md) for the worker schedule and database roles.
+Use `./bin/alexandria preview CHANNEL_ID FILE` to inspect a Discord JSON page offline before importing it with `./bin/alexandria import CHANNEL_ID NAME FILE`. The [ingestion guide](ingestion.md) explains how the importer handles edits and attachments.

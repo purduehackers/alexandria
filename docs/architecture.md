@@ -11,7 +11,7 @@ flowchart TB
         Sync --> Reconcile[Reconcile messages and edits]
         Sync --> Media[Refresh attachment metadata]
         Media --> OCR[Recognize text and SVG labels]
-        File[JSON export] --> Import[Blood importer]
+        File[JSON export] --> Import[File importer]
     end
     subgraph Storage
         Reconcile --> DB[(Messages and passages)]
@@ -25,7 +25,7 @@ flowchart TB
         Missing -->|Yes| Reuse[Reuse existing vector]
     end
     subgraph Retrieval
-        CLI[CLI] --> Engine[Shared Blood engine]
+        CLI[CLI] --> Engine[Shared search engine]
         HTTP[Local HTTP API] --> Engine
         Engine --> Lex[Keyword candidates]
         Engine --> Dense[Semantic candidates]
@@ -43,15 +43,16 @@ flowchart TB
 
 ## Entry points
 
-| Component | Responsibility |
-| --- | --- |
-| [CLI](../apps/cli) | Preview and import Discord JSON, inspect conversations, search and trigger indexing |
-| [HTTP server](../apps/server) | Expose the read operations over authenticated loopback HTTP |
-| [Worker](../apps/worker) | Run one bounded pass over missing embeddings |
-| [Discord service](../deploy/vercel) | Fetch channel history, reconcile old messages and read images on a schedule |
-| [Benchmark](../benchmarks) | Compare ranked source IDs against a reference set |
+| Component                            | Responsibility                                                                      |
+| ------------------------------------ | ----------------------------------------------------------------------------------- |
+| [CLI](../src/cli.ts)                 | Preview and import Discord JSON, inspect conversations, search and trigger indexing |
+| [HTTP server](api.md)                | Expose the read operations over authenticated loopback HTTP                         |
+| [Embedding service](../deploy/bge)   | Index missing embeddings on Vercel                                                  |
+| [Manual worker](../src/worker.ts)    | Run one bounded pass locally                                                        |
+| [Discord service](../deploy/discord) | Fetch channel history, reconcile old messages and read images on a schedule         |
+| [Benchmark](benchmarks.md)           | Compare ranked source IDs against a reference set                                   |
 
-The [engine](../pkg/engine) coordinates these operations. The Discord service is independently deployable. Its contract with Blood is the [SQL schema](data-model.md). The local encoder reads texts on stdin and returns vectors with a receipt. Neither adapter needs a public inference endpoint.
+The [engine](../src/search.ts) coordinates these operations. The two scheduled services deploy independently. They share the [SQL schema](data-model.md). The local encoder reads texts on stdin and returns vectors with a receipt. Neither adapter needs a public inference endpoint.
 
 ## Where the boundaries matter
 

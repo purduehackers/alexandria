@@ -1,14 +1,21 @@
 # Deployment
 
-Run one capture service and one embedding worker for each database. The CLI and local API can use the same database. The capture service needs Discord access. The embedding worker needs the encoder and database, with no Discord bot token.
+The Purdue Hackers Vercel team runs two projects from `purduehackers/alexandria`. Each has its own root, lockfile and production credentials. A push to `main` publishes production builds. Preview builds compile and probe the workers without production secrets.
+
+| Project                 | Root                                | Private schedule        | UTC               |
+| ----------------------- | ----------------------------------- | ----------------------- | ----------------- |
+| `ph-organizer-sync`     | [deploy/discord](../deploy/discord) | `organizer-sync`        | Every hour at :00 |
+| `alexandria-embeddings` | [deploy/bge](../deploy/bge)         | `alexandria-embeddings` | Every hour at :15 |
+
+Both jobs run in `iad1`. The offset usually lets capture finish before indexing. If it runs longer, the next pass collects any missed inputs.
 
 ```mermaid
 sequenceDiagram
     participant Discord
     participant V as Vercel schedule
     participant DB as PostgreSQL
-    participant W as Blood worker
-    participant B as Local BGE
+    participant W as Embedding schedule
+    participant B as Bundled BGE
     participant U as CLI or HTTP API
     V->>Discord: Read configured channels at minute 00
     V->>DB: Publish pages, edits and extracted passages
@@ -16,7 +23,7 @@ sequenceDiagram
     W->>DB: Select distinct inputs missing vectors
     opt New text exists
         W->>B: Encode document batch
-        B-->>W: Return vectors and receipt
+        B-->>W: Return normalized vectors
         W->>DB: Insert validated vectors
     end
     W->>DB: Disconnect and release lock
@@ -26,49 +33,37 @@ sequenceDiagram
 
 ## Database roles
 
-After applying the [migrations](../migrations), create dedicated logins outside Git. Use a direct PostgreSQL connection for session-level locks. Grant only the access needed by each service.
+After applying the [migrations](../deploy/migrations), create dedicated logins outside Git. Use a direct PostgreSQL connection for session-level locks. Grant only the access needed by each service.
 
-- Apply [capture grants](../deploy/vercel/grants.sql) for `alexandria_sync`. Use that role for scheduled ingestion or an authorized file import.
+- Apply [capture grants](../deploy/discord/grants.sql) for `alexandria_sync`. Use that role for scheduled ingestion or an authorized file import.
 - Apply [application grants](../deploy/grants.sql) for `alexandria_app`. It reads the source tables and can insert vectors. A search-only deployment can omit the insert privilege.
 - Use the schema owner for migrations. Avoid storing owner credentials in application configuration.
 
 ## Message capture
 
-Follow the [Vercel setup](../deploy/vercel/README.md). The worker runs at the top of each hour. It writes to a single Discord server's database and uses an explicit channel scope. Keep the schedule private. Check the capture logs and OCR queue separately.
+Follow the [Vercel setup](../deploy/discord/README.md). The worker runs at the top of each hour. It writes to a single Discord server's database and uses an explicit channel scope. Keep the schedule private. Check the capture logs and OCR queue separately.
 
 ## Embedding worker
 
-Configure the [encoder](../deploy/bge/README.md) and [database](getting-started.md) on the worker host. Run from the checkout.
+Set `ALEXANDRIA_DATABASE_URL` in production on the [embedding project](../deploy/bge/README.md). The compiled worker uses the verified weights bundled at build time. It needs no SSH host, Discord credentials or inference service.
+
+The CLI can run a manual pass with the same database lock and a [configured encoder](getting-started.md#search-by-meaning).
 
 ```sh
-mkdir -p bin
-blood build worker.main -o bin/worker
 ./bin/worker
-./alexandria status
-```
-
-Schedule the executable with a job runner. The macOS installer uses a per-user LaunchAgent at minute 15. It runs once at load and requires a logged-in user session. A sleeping machine can delay the job. No database password is written into the plist.
-
-```sh
-./deploy/macos/install.sh
-launchctl print "gui/$(id -u)/org.purduehackers.alexandria"
-tail -n 10 ~/Library/Logs/org.purduehackers.alexandria/{sync,events}.log
-```
-
-To upgrade, build and test the new worker, then replace the installed executable atomically in the same directory.
-
-```sh
-dest="$HOME/.local/share/alexandria"
-install -m 700 bin/worker "$dest/worker.next"
-mv "$dest/worker.next" "$dest/worker"
+./bin/alexandria status
 ```
 
 A run processes at most eight batches of 256 unique inputs. The lock prevents overlapping runs. Each batch inserts in a single statement. After an interruption the next run checks for remaining hashes. A full run can leave more work for the next hour. Check `status` for coverage.
 
 ## Search API
 
-The [HTTP server](../apps/server/README.md) is optional. It listens on loopback and requires a bearer token for search. It does not perform per-user Discord permission checks. Keep it on a trusted machine.
+The [HTTP server](api.md) is optional. It listens on loopback and requires a bearer token for search. It does not perform per-user Discord permission checks. Keep it on a trusted machine.
 
-## Container preview
+## Monitoring and rollback
 
-From the repository root, `docker compose -f deploy/compose.yaml run --build --rm preview` builds the workspace and previews the synthetic workshop data. The `database` profile adds a one-shot keyword search using exported database and guild settings. It expects an external PostgreSQL server. No credentials or archive records are baked into the image. The reference deployment uses native macOS binaries. Container builds are experimental.
+From the linked Vercel project directory, run `vercel schedules executions list SCHEDULE --json`. Check the terminal execution and the worker counts. A ready deployment only confirms that a build succeeded. On a regression, promote the last working deployment for that project, then check its next execution and database progress.
+
+## Local container
+
+`docker compose -f deploy/compose.yaml run --build --rm search lexical "meeting"` runs the compiled CLI with exported database and guild settings. The image contains the four native applications and an SSH client. For semantic queries, configure the encoder separately. Keep credentials and host keys outside the build context.

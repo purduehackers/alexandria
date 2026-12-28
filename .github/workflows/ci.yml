@@ -1,62 +1,36 @@
 name: CI
-
-on:
-  push:
-  pull_request:
-
+on: [push, pull_request]
 permissions:
   contents: read
-
 jobs:
-  blood:
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Blood 0.0.23
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl -fsSL --retry 3 https://raw.githubusercontent.com/anomalyco/blood/v0.0.23/tools/install/install.sh -o install.sh
-          echo "efcfc001edd1fe2ca77705a0efbed7b780ce7efc7516ed6d64ec13699e1c6fc3  install.sh" | shasum -a 256 -c -
-          sh install.sh --version 0.0.23
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-
-      - name: Check and test the workspace
-        run: |
-          blood --version
-          blood check
-          blood lint
-          blood test
-
-      - name: Build applications
-        run: |
-          blood build cli.main -o "$RUNNER_TEMP/alexandria"
-          blood build server.main -o "$RUNNER_TEMP/server"
-          blood build worker.main -o "$RUNNER_TEMP/worker"
-
-      - name: Run the example benchmark
-        run: blood run benchmarks.main -- benchmarks/example/gold.tsv benchmarks/example/ranked.tsv 2
-
-      - name: Preview the Discord fixture offline
-        run: '"$RUNNER_TEMP/alexandria" preview 1200000000000000000 examples/discord/messages.json'
-
-  capture:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: deploy/vercel
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.0
-      - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bun test
-      - run: bun run build
+          bun-version: 1.5.0
+      - name: Install dependencies
+        run: |
+          bun install --frozen-lockfile
+          (cd deploy/bge && bun install --frozen-lockfile)
+          (cd deploy/discord && bun install --frozen-lockfile)
+      - name: Check source
+        run: |
+          bun run format --check
+          bun run lint
+          bun run check
+          bun test src
+      - name: Compile native applications
+        run: |
+          bun run build
+          ./bin/alexandria --help
+          ./bin/benchmark --help
+      - name: Test and compile Vercel jobs
+        run: |
+          for job in discord bge; do
+            (cd "deploy/$job" && bun run typecheck && bun test && bun run build)
+          done

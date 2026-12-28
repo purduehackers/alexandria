@@ -1,7 +1,9 @@
-# 001 · Runtime boundaries
+# Bun and native builds
 
-The workspace uses Blood for the applications, Discord file import, search, evidence planning, database queries, embedding orchestration and evaluation. A narrow [C bridge](../../pkg/storage/pq.c) delegates database authentication and verified TLS to PostgreSQL's libpq. The [Blood PostgreSQL client](https://github.com/anomalyco/blood/blob/v0.0.23/pkg/pg/README.md) warns that its native TLS and cryptography are pre-alpha.
+We use Bun 1.5.0 for TypeScript, tests, PostgreSQL and the local HTTP server. The CLI and server call the same search functions. Our two scheduled jobs each have their own Vercel root so the Discord job can run without model weights and the embedding job never receives a Discord token.
 
-Two integrations are separate. The Vercel adapter uses the managed scheduler, Discord API and WebAssembly OCR libraries. The offline inference adapter uses Transformers.js and ONNX Runtime to preserve the existing embedding recipe. Both can change independently of the Blood search code as long as their contracts remain compatible.
+[`bun compile`](https://bun.com/blog/bun-v1.5) emits native code ahead of time. It's experimental. Build on the target platform and run the binaries before promotion. If a compiler update breaks a path, run the corresponding TypeScript entry point under the pinned Bun version while investigating.
 
-The implementation avoids per-question routes. A new source needs a mapping from its records to stable identities and attributable passages. A new model needs a distinct space and a matching query encoder. Neither should require special cases in the ranking algorithm.
+Vercel calls a small managed Bun schedule handler. It verifies the invocation with `@vercel/schedules` and starts the compiled worker. The build selects our pinned Linux compiler even when the install environment has another Bun version.
+
+The embedding worker loads ONNX Runtime and Sharp from the deployment package. Native dependencies need their matching Linux binaries, so that worker alone enables `--aot-allow-code-from-disk`. The CLI sends queries to an encoder over stdin locally or through SSH. This keeps model weights out of the search binaries.

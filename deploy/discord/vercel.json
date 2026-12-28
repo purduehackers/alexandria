@@ -1,0 +1,24 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "bunVersion": "1.5.x",
+  "regions": ["iad1"],
+  "functions": {
+    "api/sync.js": {
+      "maxDuration": 800,
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ],
+      "includeFiles": "dist/worker"
+    }
+  },
+  "schedules": {
+    "organizer-sync": {
+      "schedule": "0 * * * *",
+      "function": "api/sync"
+    }
+  },
+  "outputDirectory": "public",
+  "buildCommand": "bun run build"
+}
