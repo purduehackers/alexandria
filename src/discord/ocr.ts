@@ -6,8 +6,8 @@ import { createOCREngine, type OCREngine } from "tesseract-wasm";
 
 import english from "../../node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz" with { type: "file" };
 import core from "../../node_modules/tesseract-wasm/dist/tesseract-core.wasm" with { type: "file" };
-import { failure } from "../config.ts";
-import { originalSvg, labels, raster } from "./svg.ts";
+import { failure, type Failure } from "../config.ts";
+import { labels, raster } from "./svg.ts";
 
 /** Load the bundled English OCR model without external requests. */
 export async function createReader() {
@@ -21,39 +21,62 @@ export async function createReader() {
   return reader.value;
 }
 
-/** Limit downloads to the expected Discord media attachment. */
-export function imageUrl(a: APIAttachment) {
-  const url = URL.parse(a.proxy_url);
+const maxBytes = 20_000_000;
+
+/** Verify the attachment identity on the media proxy and the original CDN. */
+export function imageUrl(a: APIAttachment, source: "proxy" | "original" = "proxy") {
+  const original = source === "original";
+  const url = URL.parse(original ? a.url : a.proxy_url);
   if (!url) panic("Invalid attachment URL");
+  const path = url.pathname.split("/");
   if (
-    url.origin !== "https://media.discordapp.net" ||
-    !url.pathname.startsWith("/attachments/") ||
-    url.pathname.split("/")[3] !== a.id
+    url.origin !== (original ? "https://cdn.discordapp.com" : "https://media.discordapp.net") ||
+    path.length !== 5 ||
+    path[1] !== "attachments" ||
+    path[3] !== a.id ||
+    url.username ||
+    url.password
   )
     panic("Unexpected attachment location");
-  url.searchParams.set("format", "webp");
-  url.searchParams.set("quality", "lossless");
+  if (!original) {
+    url.searchParams.set("format", "webp");
+    url.searchParams.set("quality", "lossless");
+  }
   return url;
+}
+
+async function download(
+  a: APIAttachment,
+  source: "proxy" | "original",
+  limit: number,
+): Promise<Result<ArrayBuffer, Failure>> {
+  if (source === "original" && a.size > limit) return Result.err(failure("size"));
+  const url = Result.try(() => imageUrl(a, source));
+  if (url.isErr()) return Result.err(failure("source"));
+  const fetched = await Result.tryPromise(() =>
+    fetch(url.value, { redirect: "error", signal: AbortSignal.timeout(15_000) }),
+  );
+  if (fetched.isErr()) return Result.err(failure("network"));
+  const response = fetched.value;
+  // Discord can refuse a WebP conversion even when the original image is readable.
+  if (source === "proxy" && response.status === 415) return download(a, "original", limit);
+  if (!response.ok) return Result.err(failure(`${source}-http-${response.status}`));
+  if (Number(response.headers.get("content-length")) > limit) return Result.err(failure("size"));
+  const data = await Result.tryPromise(() => response.arrayBuffer());
+  if (data.isErr()) return Result.err(failure("download"));
+  if (data.value.byteLength > limit || (source === "original" && data.value.byteLength !== a.size))
+    return Result.err(failure("size"));
+  return Result.ok(data.value);
 }
 
 /** Return only fixed failure labels. Network and decoder errors can contain private URLs. */
 export async function readImage(engine: OCREngine, a: APIAttachment) {
   const svg = a.content_type?.split(";")[0] === "image/svg+xml" || /\.svg$/i.test(a.filename);
-  const url = Result.try(() => (svg ? originalSvg(a) : imageUrl(a)));
-  if (url.isErr()) return Result.err(failure("source"));
-  const download = await Result.tryPromise(() =>
-    fetch(url.value, { redirect: "error", signal: AbortSignal.timeout(15_000) }),
-  );
-  if (download.isErr()) return Result.err(failure("network"));
-  const response = download.value;
-  if (!response.ok) return Result.err(failure(`http-${response.status}`));
-  if (Number(response.headers.get("content-length")) > 20_000_000)
-    return Result.err(failure("size"));
-  const data = await Result.tryPromise(() => response.arrayBuffer());
-  if (data.isErr()) return Result.err(failure("download"));
-  let input = data.value;
-  if (input.byteLength > 20_000_000 || (svg && input.byteLength !== a.size))
-    return Result.err(failure("size"));
+  const file = svg
+    ? await download(a, "original", 8_000_000)
+    : await download(a, "proxy", maxBytes);
+  if (file.isErr()) return file;
+  let input = file.value;
   if (svg) {
     const xml = new TextDecoder().decode(input);
     const text = Result.try(() => labels(xml));

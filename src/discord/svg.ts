@@ -2,26 +2,9 @@
 
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import { panic, Result } from "better-result";
-import type { APIAttachment } from "discord-api-types/v10";
 import { SaxesParser } from "saxes";
 
 import wasm from "../../node_modules/@resvg/resvg-wasm/index_bg.wasm" with { type: "file" };
-
-/** Check the signed attachment origin, identity and size before downloading a drawing. */
-export function originalSvg(a: APIAttachment) {
-  const url = URL.parse(a.url);
-  if (!url) panic("Invalid SVG source");
-  const path = url.pathname.split("/");
-  if (
-    url.origin !== "https://cdn.discordapp.com" ||
-    path[1] !== "attachments" ||
-    path[3] !== a.id ||
-    path.length !== 5 ||
-    a.size > 8_000_000
-  )
-    panic("Invalid SVG source");
-  return url;
-}
 
 /** Read text nodes as data. Never execute scripts or resolve URLs. */
 export function labels(xml: string) {

@@ -2,8 +2,8 @@ import { expect, spyOn, test } from "bun:test";
 
 import { Result } from "better-result";
 
-import { createReader, readImage } from "./ocr.ts";
-import { labels, originalSvg, raster } from "./svg.ts";
+import { createReader, readImage, imageUrl } from "./ocr.ts";
+import { labels, raster } from "./svg.ts";
 
 test("OCR reads a drawing without embedded text using bundled English data", async () => {
   // Draw HELLO with strokes so the fixture needs neither local fonts nor Discord.
@@ -46,12 +46,41 @@ test("image failures distinguish a refused download from unreadable bytes", asyn
     .mockResolvedValueOnce(new Response("private", { status: 403 }))
     .mockResolvedValueOnce(new Response("invalid"));
   try {
-    for (const reason of ["http-403", "decode"]) {
+    for (const reason of ["proxy-http-403", "decode"]) {
       const result = await readImage(engine, source);
       expect(result.isErr() && result.error.message).toBe(reason);
     }
   } finally {
     download.mockRestore();
+    engine.destroy();
+  }
+});
+
+test("when conversion fails, OCR uses the matching signed original", async () => {
+  const bytes = await raster(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16"/></svg>',
+  );
+  const source = {
+    id: "2",
+    filename: "photo.png",
+    size: bytes.byteLength,
+    url: "https://cdn.discordapp.com/attachments/1/2/photo.png?ex=123",
+    proxy_url: "https://media.discordapp.net/attachments/1/2/photo.png?ex=123",
+  };
+  const engine = await createReader();
+  const request = spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response("unsupported", { status: 415 }))
+    .mockResolvedValueOnce(new Response(new Uint8Array(bytes)))
+    .mockResolvedValueOnce(new Response("unsupported", { status: 415 }));
+  try {
+    expect((await readImage(engine, source)).isOk()).toBe(true);
+    const original = request.mock.calls[1]?.[0];
+    expect(original instanceof URL && original.href).toBe(source.url);
+    const mismatch = await readImage(engine, { ...source, url: source.url.replace("/2/", "/3/") });
+    expect(mismatch.isErr() && mismatch.error.message).toBe("source");
+    expect(request).toHaveBeenCalledTimes(3);
+  } finally {
+    request.mockRestore();
     engine.destroy();
   }
 });
@@ -70,9 +99,11 @@ test("SVG labels exclude scripts and decorative metadata", async () => {
     url: "https://cdn.discordapp.com/attachments/1/123/draw.svg",
     proxy_url: "",
   };
-  expect(originalSvg(a).hostname).toBe("cdn.discordapp.com");
-  expect(() => originalSvg({ ...a, id: "456" })).toThrow();
-  expect(() => originalSvg({ ...a, url: "https://example.com/attachments/1/123/a.svg" })).toThrow();
+  expect(imageUrl(a, "original").hostname).toBe("cdn.discordapp.com");
+  expect(() => imageUrl({ ...a, id: "456" }, "original")).toThrow();
+  expect(() =>
+    imageUrl({ ...a, url: "https://example.com/attachments/1/123/a.svg" }, "original"),
+  ).toThrow();
   const bytes = await raster(
     '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><path d="M1 1L99 2L99 80Z"/></svg>',
   );

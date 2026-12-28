@@ -64,7 +64,7 @@ After deployment, use `vercel schedules executions list organizer-sync --json` f
 
 New channels start at the beginning. Each run rechecks the last seven days and up to 120 batches of older stored messages. Only an individual Discord lookup returning 404 with code 10008 confirms deletion. Completed pages survive a timeout.
 
-The worker checks up to 60 pending posts per run, reads [SVG labels](svg.ts) and uses [English Tesseract OCR](ocr.ts) for drawings and raster images. It stores attachment IDs and extracted text, discarding image bytes and signed download URLs. Errors retry up to three attempts. Check the backlog separately from the message scan timestamp.
+The worker checks up to 60 pending posts per run, reads [SVG labels](svg.ts) and uses [English Tesseract OCR](ocr.ts) for drawings and raster images. It stores attachment IDs and extracted text, discarding image bytes and signed download URLs. If the media proxy refuses a WebP conversion with HTTP 415, the worker tries the [signed original](https://docs.discord.com/developers/reference#signed-attachment-cdn-urls) for that attachment. It verifies the host, attachment ID, size and pixel limit. Failed reads have a three-attempt limit. Check the backlog separately from the message scan timestamp.
 
 If a run fails, look for `Image failures` in its logs. The counts separate Discord lookups, HTTP status codes, download limits, SVG handling, decoding and OCR. An unsuccessful attachment can fail the run even after all message pages have committed. A later clean run can still leave images at the three-attempt limit.
 
