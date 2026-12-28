@@ -96,12 +96,18 @@ function reject(status: number) {
 /** Authenticate the server before parsing input or opening a database connection. */
 export async function handleQuery(req: Request, cfg: Settings, run = investigate) {
   if (req.method !== "POST") return reject(405);
-  const token = cfg.ALEXANDRIA_WACK_TOKEN ?? "";
-  if (!/^[!-~]{32,1024}$/u.test(token)) return reject(503);
-  const expected = Buffer.from("Bearer " + token);
   const supplied = Buffer.from(req.headers.get("authorization") ?? "");
-  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied))
-    return reject(401);
+  let configured = false;
+  let authorized = false;
+  for (const token of [cfg.ALEXANDRIA_WACK_TOKEN, cfg.ALEXANDRIA_WACK_V3_TOKEN]) {
+    if (!token || !/^[!-~]{32,1024}$/u.test(token)) continue;
+    configured = true;
+    const expected = Buffer.from("Bearer " + token);
+    if (expected.length === supplied.length && timingSafeEqual(expected, supplied))
+      authorized = true;
+  }
+  if (!configured) return reject(503);
+  if (!authorized) return reject(401);
   if (req.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json")
     return reject(415);
   const length = req.headers.get("content-length") ?? "";
