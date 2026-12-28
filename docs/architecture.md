@@ -54,7 +54,7 @@ flowchart TB
 
 The [server](../src/server.ts) and [CLI](../src/cli.ts) both call [search](../src/search/search.ts). Neither the indexer nor the API imports the CLI. The [scheduled jobs](../src/jobs/schedules.ts) use the same database connections, field extraction, and embedding definitions as local runs.
 
-One Vercel project runs two private [functions](../api) from the same commit. [Deployment](deployment.md) covers schedules and credentials.
+One Vercel project runs two scheduled jobs and the authenticated [query function](../api/query.ts) from the same commit. [Deployment](deployment.md) covers schedules and credentials.
 
 ## Where the boundaries matter
 

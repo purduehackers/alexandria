@@ -2,7 +2,7 @@
 import { Result } from "better-result";
 
 import { database } from "../database/connection.ts";
-import { openEncoder } from "./encoder.ts";
+import { encodeInput, openEncoder } from "./encoder.ts";
 import { indexMissing } from "./indexing.ts";
 
 /** Use a dedicated session with the same database lock as the manual command. */
@@ -28,6 +28,8 @@ export async function run(connection: string) {
 
 if (import.meta.main) {
   const result = await Result.tryPromise(async () => {
+    if (Bun.argv[2] === "--query")
+      return Result.ok(JSON.stringify(await encodeInput(process.cwd(), "query")));
     if (Bun.argv[2] === "--probe") {
       const encoder = await openEncoder(process.cwd());
       try {

@@ -1,4 +1,6 @@
 /** @fileoverview Send only texts to the configured encoder and validate the returned vector receipt. */
+import { resolve } from "node:path";
+
 import { Result } from "better-result";
 import { z } from "zod";
 
@@ -90,14 +92,33 @@ export async function encode(cfg: Settings, items: string[], mode: Mode) {
     return Result.err(failure("Invalid encoder input."));
   const args = command(cfg, mode);
   if (args.isErr()) return args;
+  return exchange(args.value, items, mode, 150_000);
+}
+
+/** Keep the query encoder isolated from the HTTP runtime and all database credentials. */
+export function encodeQuery(root: string, text: string) {
+  return exchange(
+    { cmd: [resolve(root, "bin/embeddings"), "--query"], cwd: root, env: {} },
+    [text],
+    "query",
+    15_000,
+  );
+}
+
+async function exchange(
+  args: { cmd: string[]; env: Settings; cwd?: string },
+  items: string[],
+  mode: Mode,
+  timeout: number,
+) {
   const run = await Result.tryPromise({
     try: async () => {
       const child = Bun.spawn({
-        ...args.value,
+        ...args,
         stdin: new Blob([JSON.stringify(items)]),
         stdout: "pipe",
         stderr: "ignore",
-        timeout: 150_000,
+        timeout,
       });
       const [code, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
       return { code, output };

@@ -24,6 +24,8 @@
     "@vercel/schedules": "0.1.0",
     "better-result": "^3",
     "discord-api-types": "^0.38.65",
+    "gpt-tokenizer": "4.1.2",
+    "libpg-query": "18.3.0",
     "onnxruntime-node": "1.30.0",
     "pngjs": "7.0.0",
     "saxes": "6.0.0",

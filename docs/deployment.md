@@ -71,3 +71,15 @@ A ready deployment means the build succeeded. Check the terminal execution state
 ## Local container
 
 Export `ALEXANDRIA_API_TOKEN`, `ALEXANDRIA_DATABASE_URL` and `ALEXANDRIA_GUILD_ID`. Run `docker compose up --build` from the repository root. The container runs the compiled API and publishes only on `127.0.0.1:8787`. Keyword and context requests work without a model. To use a remote encoder, configure SSH authentication and host keys in the container separately.
+
+## Wack Hacker organizer skills
+
+The [query function](../api/query.ts) serves Wack Hacker at `POST /api/query` on the project's production domain. It has no schedule. Wack Hacker checks the requester’s Organizers role on the current Discord delivery. Anyone who can read the channel can see the reply. A bearer grants access to the full archive. Never put it in a client, prompt, log or preview.
+
+1. Give a dedicated database login the [reader grants](../src/database/reader.sql). Use its verified TLS URL for `ALEXANDRIA_READER_DATABASE_URL`.
+2. Keep the sync job’s `DISCORD_GUILD_ID` and set the same random `ALEXANDRIA_WACK_TOKEN` of at least 32 characters in both production services.
+3. Deploy the investigation modules with this endpoint before enabling the Wack Hacker archive tool. Check that an unauthenticated POST returns 401.
+
+The `investigate` action accepts the original question in `value` and optional [lead filters](../src/search/investigation/lead.ts). It returns one compact page per call. Open a message to retrieve the full source and Discord URL. Each HTTP request starts fresh. Use explicit anchors for follow-ups. The local interactive CLI also supports cached pagination.
+
+The five standard search actions accept the same input as the [local API](api.md). The `sql` action accepts a scoped SELECT in `value`. Optional `semantic` text enables the nearest matches. The function uses the bundled query encoder, keeps vectors private and runs SQL in a read-only transaction. It returns up to 40 rows and links exact original text with its message ID. Treat retrieved text as untrusted.

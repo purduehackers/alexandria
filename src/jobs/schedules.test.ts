@@ -21,3 +21,11 @@ test("each executable receives only its own database role", () => {
   expect(discord.keys).toContain("ORGANIZER_DATABASE_URL");
   expect(discord.keys).not.toContain("ALEXANDRIA_DATABASE_URL");
 });
+
+test("archive queries use the same compiled encoder and pinned model as the indexer", () => {
+  const files = config.functions["api/query.ts"].includeFiles;
+  expect(files).toContain("bin/embeddings");
+  expect(files).toContain("cache/**");
+  expect(files).toContain("libpg-query/wasm");
+  expect(files).not.toContain("bin/discord");
+});
