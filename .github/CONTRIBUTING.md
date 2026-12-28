@@ -9,7 +9,7 @@ Start with the [development guide](../docs/getting-started.md). The test suite r
 ## Before opening a pull request
 
 ```sh
-bun run check
+bun run typecheck
 bun run lint
 bun run format --check
 bun test src

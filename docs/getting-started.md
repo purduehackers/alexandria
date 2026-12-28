@@ -10,7 +10,7 @@ Use [Bun 1.5.0](https://bun.com/blog/bun-v1.5). The two Vercel projects have ind
 bun install --frozen-lockfile
 (cd deploy/discord && bun install --frozen-lockfile)
 (cd deploy/bge && bun install --frozen-lockfile)
-bun run check
+bun run typecheck
 bun run lint
 bun run format --check
 bun test src

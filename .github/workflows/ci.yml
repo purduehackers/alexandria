@@ -22,7 +22,7 @@ jobs:
         run: |
           bun run format --check
           bun run lint
-          bun run check
+          bun run typecheck
           bun test src
       - name: Compile native applications
         run: |
