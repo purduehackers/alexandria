@@ -1,9 +1,8 @@
 /** @fileoverview Give the organizer specialist the existing retrieval tools and a bounded SQL reader. */
-import { timingSafeEqual } from "node:crypto";
-
 import { Result } from "better-result";
 import { z } from "zod";
 
+import { agentBody, reject, RequestFailure } from "../agent-http.ts";
 import { failure, type Settings } from "../config.ts";
 import { database } from "../database/connection.ts";
 import { query, type Page } from "../database/reader.ts";
@@ -16,6 +15,8 @@ import { lead, question } from "./investigation/lead.ts";
 import { request } from "./request.ts";
 import { search } from "./search.ts";
 
+export const sqlText = z.string().trim().min(1).max(12_288);
+export const semanticText = z.string().trim().min(1).max(400);
 const input = z.union([
   request,
   z.strictObject({
@@ -26,10 +27,12 @@ const input = z.union([
   }),
   z.strictObject({
     action: z.literal("sql"),
-    value: z.string().trim().min(1).max(12_288),
-    semantic: z.string().trim().min(1).max(400).optional(),
+    value: sqlText,
+    semantic: semanticText.optional(),
   }),
 ]);
+export type ArchiveInput = z.input<typeof input>;
+export type ArchiveRead = typeof investigate;
 type Input = z.output<typeof input>;
 const limit = 24_000;
 const shorter = "\nSome results omitted. Narrow the query.";
@@ -89,39 +92,22 @@ async function investigate(q: Input, cfg: Settings) {
   return Result.ok(renderPage(response.value, guild));
 }
 
-function reject(status: number) {
-  return new Response(undefined, { status, headers: { "Cache-Control": "no-store" } });
+/** Both transports use the same validation, reader and response limit. */
+export async function dispatch(body: unknown, cfg: Settings, run = investigate) {
+  const parsed = input.safeParse(body);
+  if (!parsed.success) return Result.err(new RequestFailure({ status: 400 }));
+  const response = await Result.tryPromise(() => run(parsed.data, cfg));
+  if (response.isErr() || response.value.isErr())
+    return Result.err(new RequestFailure({ status: 502 }));
+  const value = response.value.value;
+  return Result.ok(value.length > limit ? value.slice(0, limit - shorter.length) + shorter : value);
 }
 
-/** Authenticate the server before parsing input or opening a database connection. */
+/** Wack checks the Discord organizer role before it uses this route. */
 export async function handleQuery(req: Request, cfg: Settings, run = investigate) {
-  if (req.method !== "POST") return reject(405);
-  const supplied = Buffer.from(req.headers.get("authorization") ?? "");
-  let configured = false;
-  let authorized = false;
-  for (const token of [cfg.ALEXANDRIA_WACK_TOKEN, cfg.ALEXANDRIA_WACK_V3_TOKEN]) {
-    if (!token || !/^[!-~]{32,1024}$/u.test(token)) continue;
-    configured = true;
-    const expected = Buffer.from("Bearer " + token);
-    if (expected.length === supplied.length && timingSafeEqual(expected, supplied))
-      authorized = true;
-  }
-  if (!configured) return reject(503);
-  if (!authorized) return reject(401);
-  if (req.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json")
-    return reject(415);
-  const length = req.headers.get("content-length") ?? "";
-  if (!/^\d+$/u.test(length) || Number(length) > 32_768 || req.headers.has("transfer-encoding"))
-    return reject(413);
-  const raw = await Result.tryPromise(() => req.text());
-  if (raw.isErr() || Buffer.byteLength(raw.value) !== Number(length)) return reject(400);
-  const json = Result.try(() => JSON.parse(raw.value));
-  if (json.isErr()) return reject(400);
-  const parsed = input.safeParse(json.value);
-  if (!parsed.success) return reject(400);
-  const response = await Result.tryPromise(() => run(parsed.data, cfg));
-  if (response.isErr() || response.value.isErr()) return reject(502);
-  const value = response.value.value;
-  const result = value.length > limit ? value.slice(0, limit - shorter.length) + shorter : value;
-  return Response.json({ result }, { headers: { "Cache-Control": "no-store" } });
+  const body = await agentBody(req, [cfg.ALEXANDRIA_WACK_TOKEN, cfg.ALEXANDRIA_WACK_V3_TOKEN]);
+  if (body.isErr()) return reject(body.error.status);
+  const response = await dispatch(body.value, cfg, run);
+  if (response.isErr()) return reject(response.error.status);
+  return Response.json({ result: response.value }, { headers: { "Cache-Control": "no-store" } });
 }

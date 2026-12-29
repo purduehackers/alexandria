@@ -9,3 +9,6 @@ docs/
 alexandria
 .storage/
 node_modules/
+
+.xmcp/
+xmcp-env.d.ts

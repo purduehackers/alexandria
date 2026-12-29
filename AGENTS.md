@@ -8,6 +8,12 @@ Read the [architecture](docs/architecture.md) before changing search or indexing
 - Keep model revisions, query prefixes, normalization and document recipes explicit. Treat a change of space as a migration.
 - Record research in [research](docs/research/README.md). Do not add domain-specific branches that solve individual benchmark questions.
 
+## Archive access
+
+The query API and MCP use one dispatcher and the reader login. Keep their credentials separate.
+The caller must authorize both the requester and the audience before sharing archive evidence.
+An investigation returns one page. Count only complete fields shown to the caller when measuring exact evidence.
+
 <!-- oxray:comments:start -->
 
 ## Error handling

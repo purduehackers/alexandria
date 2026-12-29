@@ -62,7 +62,9 @@ The [embedding worker](../src/embeddings/README.md) can leave unfinished batches
 
 ## Search API
 
-The [HTTP server](api.md) starts with `bun start`. It listens on loopback by default and requires a bearer token for search. It does not perform per-user Discord permission checks. Keep it on a trusted machine.
+The [local HTTP server](api.md#local-search) starts with `bun start`. It listens on loopback by default and requires a bearer token for search. It does not perform per-user Discord permission checks. Keep it on a trusted machine.
+
+The build generates an XMCP Fetch adapter before compiling the workers. The hosted [query function](../api/query.ts) and [MCP function](../api/mcp.ts) share the same query encoder and database reader. Each accepts its own credentials. See [MCP setup](mcp.md) and [Wack setup](#wack-hacker-organizer-skills).
 
 ## Monitoring and rollback
 
@@ -81,6 +83,6 @@ The [query function](../api/query.ts) serves Wack Hacker at `POST /api/query` on
 3. Set `ALEXANDRIA_WACK_TOKEN` on each Wack production deployment. In Alexandria, set `ALEXANDRIA_WACK_TOKEN` for Wack v2 and `ALEXANDRIA_WACK_V3_TOKEN` for Wack v3. Each credential works independently.
 4. Deploy Alexandria before enabling the archive tool. Verify a read with each credential and check that an unauthenticated POST returns 401. Remove a credential only after the corresponding deployment retires.
 
-The `investigate` action accepts the original question in `value` and optional [lead filters](../src/search/investigation/lead.ts). It returns one compact page per call. Open a message to retrieve the full source and Discord URL. Each HTTP request starts fresh. Use explicit anchors for follow-ups. The local interactive CLI also supports cached pagination.
+The `investigate` action accepts the original question in `value` and optional [lead filters](../src/search/investigation/lead.ts). It returns one compact page per call. Open a message to retrieve the full source and Discord URL. Each HTTP request starts fresh. Use explicit anchors for follow-ups.
 
 The five standard search actions accept the same input as the [local API](api.md). The `sql` action accepts a scoped SELECT in `value`. Optional `semantic` text enables the nearest matches. The function uses the bundled query encoder, keeps vectors private and runs SQL in a read-only transaction. It returns up to 40 rows and links exact original text with its message ID. Treat retrieved text as untrusted.

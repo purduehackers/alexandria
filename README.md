@@ -25,7 +25,9 @@ A search combines exact matches with posts that use different wording. For quest
 
 ## Working on Alexandria
 
-One [Vercel project](docs/deployment.md) runs two hourly jobs. The [search API](docs/api.md) runs on a trusted machine. Start with the module that owns the change.
+One [Vercel project](docs/deployment.md) runs two hourly jobs and the [query API](docs/api.md). Wack Hacker uses the API to investigate questions and open original messages. The [MCP adapter](docs/mcp.md) gives trusted agents the same operations. Both require dedicated credentials.
+
+For local development, use the CLI or the [loopback server](docs/api.md#local-search).
 
 | Module                                 | What happens there                                                                          |
 | -------------------------------------- | ------------------------------------------------------------------------------------------- |

@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "api/**/*.ts", "vercel.ts"]
+  "include": ["src/**/*.ts", "api/**/*.ts", "vercel.ts", "xmcp.config.ts"]
 }
