@@ -3,6 +3,8 @@
 !bun.lock
 !tsconfig.json
 !xmcp.config.ts
+!vercel.ts
+!scripts/generate-mcp.sh
 !src/
 !src/**
 **/.env*

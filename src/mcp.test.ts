@@ -19,6 +19,18 @@ const cfg = {
 const question = "Who booked the workroom?";
 const original = "https://discord.com/channels/100/200/301";
 
+test("the generated adapter imports the JavaScript tools that Vercel ships", async () => {
+  const file = Bun.file(`${import.meta.dir}/../.xmcp/adapter/index.js`);
+  const source = await Result.tryPromise(() => file.text());
+  if (source.isErr()) return expect.unreachable("Missing XMCP adapter");
+  const imports = new Bun.Transpiler({ loader: "js" }).scanImports(source.value);
+  const tools = imports.map((item) => item.path).filter((path) => path.includes("/src/tools/"));
+  expect(tools.sort()).toEqual([
+    "../../src/tools/alexandria-sql.js",
+    "../../src/tools/alexandria.js",
+  ]);
+});
+
 function send(body: string, key = token) {
   return new Request("https://test.invalid/api/mcp", {
     method: "POST",
