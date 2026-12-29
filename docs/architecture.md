@@ -25,10 +25,20 @@ flowchart TB
         Missing -->|Yes| Reuse[Reuse existing vector]
     end
     subgraph Retrieval
-        HTTP[Search API] --> Engine[Shared search engine]
+        Wack[Wack Hacker] --> API[POST /api/query]
+        Agent[Trusted agent] --> MCP[POST /api/mcp]
+        MCP --> Dispatcher[Query dispatcher]
+        API --> Dispatcher
+        Dispatcher --> Investigation[Investigation and source reads]
+        Dispatcher --> SQL[Scoped SELECT]
+        Dispatcher --> Engine[Standard search]
+        HTTP[Local /search] --> Engine
         CLI[Terminal tools] --> Engine
         Engine --> Lex[Keyword candidates]
         Engine --> Dense[Semantic candidates]
+        Investigation --> Lex
+        Investigation --> Dense
+        SQL --> Originals
         TIN --> Lex
         PG --> Dense
         Reuse --> Dense
@@ -54,7 +64,9 @@ flowchart TB
 
 The [server](../src/server.ts) and [CLI](../src/cli.ts) both call [search](../src/search/search.ts). Neither the indexer nor the API imports the CLI. The [scheduled jobs](../src/jobs/schedules.ts) use the same database connections, field extraction, and embedding definitions as local runs.
 
-One Vercel project runs two scheduled jobs and the authenticated [query function](../api/query.ts) from the same commit. [Deployment](deployment.md) covers schedules and credentials.
+One Vercel project runs two scheduled jobs and the authenticated [query](../api/query.ts) and [MCP](../api/mcp.ts) functions. Both functions use the [same dispatcher](../src/search/specialist.ts). [Deployment](deployment.md) covers schedules and credentials.
+
+A caller starts an [investigation](../src/search/investigation/investigate.ts) with a question. Alexandria expands keyword and vector matches through explicit links, nearby posts, author identities and related terms. It returns one compact page. A caller can follow a lead, open a source or issue a [read-only SELECT](../src/database/reader.ts). The caller decides when it has enough evidence. The caller also keeps the history of previous reads.
 
 ## Where the boundaries matter
 

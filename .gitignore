@@ -16,3 +16,6 @@ node_modules/
 /cache/
 /dist/
 /public/
+
+/.xmcp/
+/xmcp-env.d.ts

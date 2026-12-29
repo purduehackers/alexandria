@@ -3,7 +3,8 @@ WORKDIR /work
 COPY package.json bun.lock tsconfig.json ./
 RUN bun install --frozen-lockfile
 COPY src/ src/
-RUN bun test src && bun compile src/server.ts --outfile /work/server
+COPY xmcp.config.ts ./
+RUN bun run test && bun compile src/server.ts --outfile /work/server
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssh-client \

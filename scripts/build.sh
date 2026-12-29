@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 export PATH="$PWD/node_modules/.bin:$PATH"
 test "$(bun --version)" = "1.5.0"
 
+bun run generate:mcp
 mkdir -p bin
 case "${1:-all}" in
   all)
