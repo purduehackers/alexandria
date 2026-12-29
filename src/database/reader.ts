@@ -1,6 +1,7 @@
 /** @fileoverview Resolve citations against original text in the same snapshot as each agent query. */
 import { Result } from "better-result";
 import type { SQL, TransactionSQL } from "bun";
+import { z } from "zod";
 
 import { failure } from "../config.ts";
 import { id } from "../discord/message.ts";
@@ -14,6 +15,19 @@ export type Page = {
   rows: { cells: Cell[]; source?: { id: string; channel: string } }[];
   more: boolean;
 };
+
+/** Some Bun runtimes omit raw column metadata. Keep duplicate names and exact decimal IDs in projection order. */
+export function decodeRows(records: (Buffer | null)[][], names: string[] = []) {
+  if (!records.length) return Result.ok({ columns: names, rows: [], more: false });
+  const header = Result.try(() => JSON.parse(records[0]?.[0]?.toString("utf8") ?? ""));
+  const columns = z.array(z.string()).safeParse(header.isOk() ? header.value : undefined);
+  if (!columns.success || records.some((tuple) => tuple.length !== columns.data.length + 1))
+    return Result.err(failure("Could not verify the query columns."));
+  const rows = records
+    .slice(0, rowLimit)
+    .map((tuple) => tuple.slice(1).map((cell) => (cell === null ? cell : cell.toString("utf8"))));
+  return Result.ok({ columns: columns.data, rows, more: records.length > rowLimit });
+}
 
 /** A projected ID alone can be an arbitrary expression. Require an exact original body on that row. */
 export function identify(
@@ -48,12 +62,18 @@ async function read(tx: TransactionSQL, sql: string, vector?: string) {
     const checked = await registry(tx);
     if (checked.isErr()) return Result.err(failure("Embedding space unavailable. Use keywords."));
   }
-  const result = await tx.unsafe<(Buffer | null)[][]>(sql, vector ? [vector, space] : []).raw();
-  const columns = result.columns?.map((c) => c.name) ?? [];
+  // PostgreSQL supplies the ordered names once. Only the bounded SELECT can supply row values.
+  const page = `SELECT CASE WHEN row_number() OVER () = 1
+    THEN to_json(ARRAY(SELECT json_object_keys(row_to_json(page.*))))::text END, page.*
+    FROM (${sql}) AS page`;
+  const result = await tx.unsafe<(Buffer | null)[][]>(page, vector ? [vector, space] : []).raw();
+  const decoded = decodeRows(
+    result,
+    result.columns?.slice(1).map((c) => c.name),
+  );
+  if (decoded.isErr()) return decoded;
+  const { columns, rows, more } = decoded.value;
   const key = columns.findIndex((c) => c === "id" || c === "message_id");
-  const rows = result
-    .slice(0, rowLimit)
-    .map((record) => record.map((cell) => (cell === null ? cell : cell.toString("utf8"))));
   const ids = rows.map((record) => record[key] ?? "").filter(id);
   const originals = ids.length
     ? await tx.unsafe<Original[]>(
@@ -65,7 +85,7 @@ async function read(tx: TransactionSQL, sql: string, vector?: string) {
         ["{" + ids.join(",") + "}"],
       )
     : [];
-  return Result.ok(identify(columns, rows, originals, result.length > rowLimit));
+  return Result.ok(identify(columns, rows, originals, more));
 }
 
 /** Use a short read-only transaction per call so no session waits on a model response. */
