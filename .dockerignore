@@ -3,6 +3,7 @@
 !bun.lock
 !tsconfig.json
 !xmcp.config.ts
+!scripts/generate-mcp.sh
 !src/
 !src/**
 **/.env*

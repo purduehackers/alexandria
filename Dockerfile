@@ -4,6 +4,7 @@ COPY package.json bun.lock tsconfig.json ./
 RUN bun install --frozen-lockfile
 COPY src/ src/
 COPY xmcp.config.ts ./
+COPY scripts/generate-mcp.sh scripts/
 RUN bun run test && bun compile src/server.ts --outfile /work/server
 
 FROM debian:trixie-slim
