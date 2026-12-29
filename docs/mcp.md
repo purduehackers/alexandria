@@ -6,12 +6,12 @@ Keep Wack's Discord authorization and delivery checks in place. For a shared ass
 
 ## Connect to production
 
-Use `https://alexandria-purdue-hackers.vercel.app/api/mcp` with a trusted client that supports Streamable HTTP. Supply the dedicated token as a bearer credential. Keep database credentials on the server.
+Use `https://ph-organizer-sync.vercel.app/api/mcp` with a trusted client that supports Streamable HTTP. Supply the dedicated token as a bearer credential. Keep database credentials on the server.
 
 For [Codex](https://developers.openai.com/codex/mcp), export `ALEXANDRIA_MCP_TOKEN` in the client environment. Register the server once.
 
 ```sh
-codex mcp add alexandria --url https://alexandria-purdue-hackers.vercel.app/api/mcp \
+codex mcp add alexandria --url https://ph-organizer-sync.vercel.app/api/mcp \
   --bearer-token-env-var ALEXANDRIA_MCP_TOKEN
 ```
 

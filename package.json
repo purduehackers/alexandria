@@ -16,7 +16,7 @@
     "typecheck": "bun run generate:mcp && ./node_modules/.bin/bun check",
     "lint": "bun run generate:mcp && oxlint --deny-warnings --no-ignore src api vercel.ts xmcp.config.ts",
     "format": "oxfmt",
-    "generate:mcp": "XMCP_TELEMETRY_DISABLED=1 ./node_modules/.bin/bun --bun run xmcp build"
+    "generate:mcp": "sh scripts/generate-mcp.sh"
   },
   "dependencies": {
     "@discordjs/core": "^2.8.0",
