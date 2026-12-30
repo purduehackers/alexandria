@@ -93,11 +93,23 @@ export async function readImage(engine: OCREngine, a: APIAttachment) {
 
 async function decode(input: ArrayBuffer) {
   const image = new Bun.Image(input, { maxPixels: 32_000_000 });
-  const png = await image
-    .resize(2048, 2048, { fit: "inside", withoutEnlargement: true })
-    .png()
-    .buffer();
-  return PNG.sync.read(png);
+  const { width, height } = await image.metadata();
+  const side = Math.min(2048, 2 * Math.max(width, height));
+  const png = await image.resize(side, side, { fit: "inside" }).png().buffer();
+  const pixels = PNG.sync.read(png);
+  const { data } = pixels;
+  // Composite transparent text over white, then put dark-mode screenshots on a light ground.
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const ink = (data[i] ?? 0) * 0.299 + (data[i + 1] ?? 0) * 0.587 + (data[i + 2] ?? 0) * 0.114;
+    const gray = Math.round(255 - ((255 - ink) * (data[i + 3] ?? 255)) / 255);
+    data.fill(gray, i, i + 3);
+    data[i + 3] = 255;
+    sum += gray;
+  }
+  if (sum < 128 * pixels.width * pixels.height)
+    for (let i = 0; i < data.length; i += 4) data.fill(255 - (data[i] ?? 0), i, i + 3);
+  return pixels;
 }
 
 function recognize(engine: OCREngine, { width, height, data }: PNG) {

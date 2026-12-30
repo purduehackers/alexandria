@@ -10,7 +10,7 @@ export const archiveRequest = new AsyncLocalStorage<{
 }>();
 
 /** Keep private service credentials out of retrieved text. */
-function redact(text: string, cfg: Settings) {
+export function redact(text: string, cfg: Settings) {
   let safe = text;
   for (const secret of [cfg.ALEXANDRIA_MCP_TOKEN, cfg.ALEXANDRIA_READER_DATABASE_URL]) {
     if (secret) safe = safe.replaceAll(secret, "[redacted]");

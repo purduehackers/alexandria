@@ -191,7 +191,7 @@ function walk(value: unknown, visible: Scope, review: Review, depth: number): st
 }
 
 /** Preserve the submitted expressions. Remove only validated schema prefixes at parser byte offsets. */
-export async function compile(sql: string, withVector = false) {
+export async function compile(sql: string, withVector = false, scoped = false) {
   if (!sql.trim()) return invalid("Empty query. Submit one SELECT.");
   if (Buffer.byteLength(sql) > 12_288) return invalid("SQL exceeds 12 KiB.");
   if (sql.includes("\0") || Buffer.from(sql).toString() !== sql) return invalid(invalidSyntax);
@@ -212,7 +212,7 @@ export async function compile(sql: string, withVector = false) {
     source.fill(32, index, index + Buffer.byteLength(token));
   }
   const code =
-    prefix(withVector) +
+    prefix(withVector, scoped) +
     source.subarray(start, end).toString() +
     `\n) AS investigation LIMIT ${rowLimit + 1}`;
   const checked = await Result.tryPromise(() => parse(code));
@@ -246,13 +246,18 @@ const nearest = `, nearest AS MATERIALIZED (
   ORDER BY distance, message_id DESC,kind,field_path LIMIT 200
 )`;
 
-function prefix(withVector: boolean) {
+function prefix(withVector: boolean, scoped: boolean) {
+  const filter = scoped
+    ? " WHERE channel_id = ANY($1::text::bigint[]) AND sent_at <= $2::timestamptz AND (edited_at IS NULL OR edited_at <= $2::timestamptz)"
+    : "";
+  const eligible = scoped ? " WHERE message_id IN (SELECT id FROM messages)" : "";
+  const visible = scoped ? " WHERE id = ANY($1::text::bigint[])" : "";
   return `WITH messages AS NOT MATERIALIZED (
     SELECT id,channel_id,sent_at,author_id,username,display_name,body,edited_at,
-    reply_to,forwarded_from,mentions,ctid FROM organizer.messages
+    reply_to,forwarded_from,mentions,ctid FROM organizer.messages${filter}
   ), passages AS NOT MATERIALIZED (
-    SELECT message_id,kind,field_path,body,ctid FROM organizer.passages
+    SELECT message_id,kind,field_path,body,ctid FROM organizer.passages${eligible}
   ), channels AS NOT MATERIALIZED (
-    SELECT id,name,parent_id FROM organizer.channels
+    SELECT id,name,parent_id FROM organizer.channels${visible}
   )${withVector ? nearest : ""} SELECT * FROM (\n`;
 }

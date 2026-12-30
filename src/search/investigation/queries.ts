@@ -161,7 +161,7 @@ export function records(ids: string[], scope?: Scope) {
   const sql = `
     SELECT m.id::text AS id, m.channel_id::text AS "channelId", coalesce(c.name,'') AS "channelName",
       m.author_id::text AS "authorId", m.username, m.display_name AS "displayName",
-      to_json(m.sent_at) #>> '{}' AS "sentAt", m.reply_to::text AS "replyTo",
+      to_json(m.sent_at) #>> '{}' AS "sentAt", to_json(m.edited_at) #>> '{}' AS "editedAt", m.reply_to::text AS "replyTo",
       m.forwarded_from::text AS "forwardedFrom", coalesce(to_json(m.mentions::text[]),'[]'::json) AS mentions,
       m.body, coalesce((SELECT json_agg(json_build_object('kind',kind,'path',field_path,'text',body)
         ORDER BY kind, field_path, body) FROM organizer.passages WHERE message_id=m.id),'[]'::json) AS fields

@@ -24,7 +24,10 @@ test("each executable receives only its own database role", () => {
 
 test("archive queries use the same compiled encoder and pinned model as the indexer", () => {
   const files = config.functions["api/query.ts"].includeFiles;
-  expect(config.functions["api/mcp.ts"]).toEqual(config.functions["api/query.ts"]);
+  expect(config.functions["api/mcp.ts"]).toEqual({
+    ...config.functions["api/query.ts"],
+    maxDuration: 150,
+  });
   expect(files).toContain("bin/embeddings");
   expect(files).toContain("cache/**");
   expect(files).toContain("libpg-query/wasm");

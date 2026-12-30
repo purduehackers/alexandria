@@ -6,6 +6,7 @@ import { z } from "zod";
 import { failure } from "../config.ts";
 import { id } from "../discord/message.ts";
 import { space, registry } from "../embeddings/space.ts";
+import type { Scope } from "../search/investigation/types.ts";
 import { compile, rowLimit } from "./select.ts";
 
 type Cell = string | null;
@@ -51,7 +52,7 @@ export function identify(
   };
 }
 
-async function read(tx: TransactionSQL, sql: string, vector?: string) {
+async function read(tx: TransactionSQL, sql: string, vector?: string, scope?: Scope) {
   await tx.unsafe("SET LOCAL search_path TO pg_catalog");
   await tx.unsafe(
     vector ? "SET LOCAL statement_timeout = '50s'" : "SET LOCAL statement_timeout = '12s'",
@@ -66,7 +67,12 @@ async function read(tx: TransactionSQL, sql: string, vector?: string) {
   const page = `SELECT CASE WHEN row_number() OVER () = 1
     THEN to_json(ARRAY(SELECT json_object_keys(row_to_json(page.*))))::text END, page.*
     FROM (${sql}) AS page`;
-  const result = await tx.unsafe<(Buffer | null)[][]>(page, vector ? [vector, space] : []).raw();
+  const result = await tx
+    .unsafe<(Buffer | null)[][]>(
+      page,
+      scope ? ["{" + scope.channels.join(",") + "}", scope.cutoff] : vector ? [vector, space] : [],
+    )
+    .raw();
   const decoded = decodeRows(
     result,
     result.columns?.slice(1).map((c) => c.name),
@@ -89,13 +95,14 @@ async function read(tx: TransactionSQL, sql: string, vector?: string) {
 }
 
 /** Use a short read-only transaction per call so no session waits on a model response. */
-export async function query(db: SQL, statement: string, vector?: string) {
-  const parsed = await compile(statement, !!vector);
+export async function query(db: SQL, statement: string, vector?: string, scope?: Scope) {
+  if (scope && vector) return Result.err(failure("Use scoped semantic retrieval."));
+  const parsed = await compile(statement, !!vector, !!scope);
   if (parsed.isErr()) return Result.err(failure(parsed.error.message));
   const attempt = await Result.tryPromise({
     try: () =>
       db.begin("ISOLATION LEVEL REPEATABLE READ, READ ONLY", (tx) =>
-        read(tx, parsed.value, vector),
+        read(tx, parsed.value, vector, scope),
       ),
     catch: () =>
       failure("Query failed. Check column names, joins and types, or narrow the search."),

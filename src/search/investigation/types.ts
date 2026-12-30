@@ -10,6 +10,7 @@ export type Post = {
   username: string;
   displayName: string | null;
   sentAt: string;
+  editedAt?: string | null;
   replyTo: string | null;
   forwardedFrom: string | null;
   mentions: string[];
