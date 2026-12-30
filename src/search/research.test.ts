@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 
 import { check, parseConfig, type CheckProgress } from "tla";
 
+import { schema } from "../tools/alexandria-research.ts";
 import type { Post } from "./investigation/types.ts";
 import { report } from "./research.ts";
 
@@ -21,6 +22,12 @@ const post: Post = {
   body: "",
   fields: [{ kind: "ocr", path: "attachments[0]", text: "Poster title" }],
 };
+
+test("research receives the complete question including trailing context", () => {
+  const question =
+    "Which decision changed? " + "Earlier context. ".repeat(40) + "Include the final vote.";
+  expect(schema.parse({ question }).question).toBe(question);
+});
 
 test("research citations require complete eligible evidence, including image-only posts", async () => {
   for (const fault of ["none", "source", "budget", "missing"]) {

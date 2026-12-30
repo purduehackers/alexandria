@@ -2,12 +2,8 @@
 import { z } from "zod";
 
 import { snowflake } from "../../discord/message.ts";
+import { question } from "../request.ts";
 
-export const question = z
-  .string()
-  .trim()
-  .min(1)
-  .refine((s) => Array.from(s).length <= 400 && !s.includes("\0"));
 const date = z.iso.date();
 const filter = {
   author: snowflake.optional(),

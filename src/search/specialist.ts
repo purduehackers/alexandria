@@ -11,12 +11,12 @@ import { encodeQuery } from "../embeddings/client.ts";
 import { registry } from "../embeddings/space.ts";
 import { archivePage } from "./investigation/archive-page.ts";
 import { investigate as sources } from "./investigation/investigate.ts";
-import { lead, question } from "./investigation/lead.ts";
-import { request } from "./request.ts";
+import { lead } from "./investigation/lead.ts";
+import { question, request } from "./request.ts";
 import { search } from "./search.ts";
 
 export const sqlText = z.string().trim().min(1).max(12_288);
-export const semanticText = z.string().trim().min(1).max(400);
+export { question as semanticText };
 const input = z.union([
   request,
   z.strictObject({
@@ -28,7 +28,7 @@ const input = z.union([
   z.strictObject({
     action: z.literal("sql"),
     value: sqlText,
-    semantic: semanticText.optional(),
+    semantic: question.optional(),
   }),
 ]);
 export type ArchiveInput = z.input<typeof input>;
