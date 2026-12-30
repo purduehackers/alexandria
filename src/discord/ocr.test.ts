@@ -27,6 +27,19 @@ test("OCR reads a drawing without embedded text using bundled English data", asy
         proxy_url: "",
       }),
     ).toEqual(Result.ok("HELLO"));
+    const dark = svg
+      .replace('fill="white"', 'fill="#16161c"')
+      .replace('stroke="black"', 'stroke="#f0f0ff"');
+    download.mockResolvedValueOnce(new Response(dark));
+    expect(
+      await readImage(engine, {
+        id: "2",
+        filename: "dark.svg",
+        size: dark.length,
+        url: "https://cdn.discordapp.com/attachments/1/2/dark.svg",
+        proxy_url: "",
+      }),
+    ).toEqual(Result.ok("HELLO"));
   } finally {
     download.mockRestore();
     engine.destroy();

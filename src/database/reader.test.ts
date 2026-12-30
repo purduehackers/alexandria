@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { decodeRows, identify } from "./reader.ts";
-import { rowLimit } from "./select.ts";
+import { compile, rowLimit } from "./select.ts";
 
 test("raw rows without driver metadata retain verified message and passage links", () => {
   const id = "1300000000000000001";
@@ -35,4 +35,17 @@ test("raw pages reject invalid headers and keep the row limit", () => {
   expect(decoded.value.more).toBe(true);
   const empty = decodeRows([], ["body"]);
   expect(empty.isOk() && empty.value.columns).toEqual(["body"]);
+});
+
+test("scoped SQL binds the snapshot below every model-controlled relation", async () => {
+  const sql = await compile(
+    "SELECT p.body FROM organizer.passages p JOIN messages m ON p.message_id=m.id",
+    false,
+    true,
+  );
+  if (sql.isErr()) return expect.unreachable(sql.error.message);
+  expect(sql.value).toContain("channel_id = ANY($1");
+  expect(sql.value).toContain("edited_at <= $2");
+  expect(sql.value).toContain("message_id IN (SELECT id FROM messages)");
+  expect(sql.value).toContain("channels WHERE id = ANY($1");
 });

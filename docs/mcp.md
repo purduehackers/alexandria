@@ -15,7 +15,7 @@ codex mcp add alexandria --url https://alexandria.purduehackers.com/api/mcp \
   --bearer-token-env-var ALEXANDRIA_MCP_TOKEN
 ```
 
-The server advertises `alexandria` and `alexandria_sql`. Both tools are read-only.
+The server advertises `alexandria_research`, `alexandria` and `alexandria_sql`. All three tools are read-only.
 
 ## Try it locally
 
@@ -71,3 +71,11 @@ The reader allows `messages`, `channels`, `passages` and up to 40 result rows. I
 The [XMCP configuration](../xmcp.config.ts) discovers [two tool modules](../src/tools). Both local and Vercel builds run `bun run generate:mcp` to generate the [Fetch adapter](https://xmcp.dev/docs/adapters/hono). The existing Bun [MCP route](../api/mcp.ts) authenticates requests before calling the generated handler. It shares the [dispatcher](../src/search/specialist.ts), reader and encoder with `/api/query`. It has no session store, model agent or separate index.
 
 Use HTTPS outside loopback. The service rejects browser origins, batches and requests over 32,768 bytes. It requires a Content-Length header. With no dedicated MCP token, POST returns 503. A Wack credential alone cannot enable MCP. Leave the token unset on previews.
+
+## Research in one call
+
+Call `alexandria_research` with `{"question":"When was the workshop first announced?"}`. Alexandria plans searches, checks read-only SQL results against original messages, follows replies and returns findings, contradictions, gaps and source fields. Each source includes a Discord link and the message revision. Image text is OCR and can be wrong. The caller must recheck live access and attachment revisions before quoting.
+
+Use `deep: true` to request more searches, semantic expansion and a larger evidence budget. An optional `scope` with a list of channel IDs in `channels` and a UTC `cutoff` applies to every search. This narrows retrieval for reproducible evaluations. It does not authenticate the caller.
+
+The model uses Vercel AI Gateway. Use the deployment's OIDC identity or set `AI_GATEWAY_API_KEY` locally. The model sees the question and excerpts from the archive. If synthesis fails the tool returns original fields with a gap. Only a whole returned field counts as retrieved evidence. A source link alone does not establish an answer.

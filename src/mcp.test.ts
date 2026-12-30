@@ -26,6 +26,7 @@ test("the generated adapter imports the JavaScript tools that Vercel ships", asy
   const imports = new Bun.Transpiler({ loader: "js" }).scanImports(source.value);
   const tools = imports.map((item) => item.path).filter((path) => path.includes("/src/tools/"));
   expect(tools.sort()).toEqual([
+    "../../src/tools/alexandria-research.js",
     "../../src/tools/alexandria-sql.js",
     "../../src/tools/alexandria.js",
   ]);
@@ -87,7 +88,11 @@ test("a client discovers tools, follows citations and uses the shared action sch
   });
   await client.connect(transport);
   const list = await client.listTools();
-  expect(list.tools.map((tool) => tool.name).sort()).toEqual(["alexandria", "alexandria_sql"]);
+  expect(list.tools.map((tool) => tool.name).sort()).toEqual([
+    "alexandria",
+    "alexandria_research",
+    "alexandria_sql",
+  ]);
   expect(list.tools.every((tool) => tool.annotations?.readOnlyHint)).toBe(true);
   const search = list.tools.find((tool) => tool.name === "alexandria");
   expect(search?.inputSchema.required).toEqual(["question"]);

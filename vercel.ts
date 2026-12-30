@@ -24,7 +24,7 @@ export const config = {
       includeFiles: "bin/discord",
     },
     "api/query.ts": reader,
-    "api/mcp.ts": reader,
+    "api/mcp.ts": { ...reader, maxDuration: 150 },
     "api/embeddings.ts": {
       maxDuration: 800,
       triggers: [{ type: "schedule/v1beta" }],
