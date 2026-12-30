@@ -52,6 +52,6 @@ curl http://127.0.0.1:8787/search \
 | `context`  | Message ID as a decimal string | Author, nearby messages, parent, and direct replies  |
 | `related`  | Message ID as a decimal string | Similar messages using the stored vector             |
 
-Send 1–400 characters in `value` and at most 4096 bytes of JSON with a Content-Length header. Success returns text and links in `result`. Errors return a non-2xx status and an `error` string.
+Send a nonempty `value` without NUL bytes and at most 4096 bytes of JSON with a Content-Length header. Success returns text and links in `result`. Errors return a non-2xx status and an `error` string.
 
 The default listener is `127.0.0.1:8787`. Override the port with `ALEXANDRIA_PORT`. The container listens on all interfaces inside Docker and publishes only on the host's loopback interface. Keep the API on a trusted machine.

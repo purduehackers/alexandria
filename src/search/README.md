@@ -20,7 +20,7 @@ flowchart LR
 
 ## Request and result shapes
 
-The [server](../../docs/api.md) and CLI pass the same [request](request.ts) to [search.ts](search.ts). It accepts exactly `{ action, value }`. The trimmed value can contain 1–400 characters and no NUL bytes.
+The [server](../../docs/api.md) and CLI pass the same [request](request.ts) to [search.ts](search.ts). It accepts exactly `{ action, value }`. The trimmed value must be nonempty and contain no NUL bytes.
 
 | Action     | Value                   | Reads                                              |
 | ---------- | ----------------------- | -------------------------------------------------- |

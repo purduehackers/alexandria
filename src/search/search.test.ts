@@ -67,10 +67,10 @@ test("terminal output strips controls and preserves Unicode", () => {
   expect(clean("a  b")).toBe("a b");
 });
 
-test("query length counts Unicode scalars and excludes malformed values", () => {
+test("search accepts long Unicode questions and rejects blank or malformed values", () => {
   const accepts = (value: string) => request.safeParse({ action: "search", value }).success;
-  expect(accepts("🌎".repeat(400))).toBe(true);
-  for (const value of ["", " \t\n", "🌎".repeat(401), "a\0b"]) expect(accepts(value)).toBe(false);
+  expect(accepts("🌎".repeat(1000))).toBe(true);
+  for (const value of ["", " \t\n", "a\0b"]) expect(accepts(value)).toBe(false);
 });
 
 test("broader lexical hits backfill to 100 and preserve the first field", () => {

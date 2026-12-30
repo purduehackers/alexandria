@@ -2,8 +2,8 @@ import type { ToolMetadata } from "xmcp";
 import { z } from "zod";
 
 import { answer } from "../archive-tool.ts";
-import { lead, question } from "../search/investigation/lead.ts";
-import { request } from "../search/request.ts";
+import { lead } from "../search/investigation/lead.ts";
+import { question, request } from "../search/request.ts";
 
 export const metadata: ToolMetadata = {
   name: "alexandria",

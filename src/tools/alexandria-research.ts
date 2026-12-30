@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { archiveRequest } from "../archive-tool.ts";
 import { snowflake } from "../discord/message.ts";
-import { question } from "../search/investigation/lead.ts";
+import { question } from "../search/request.ts";
 import { research } from "../search/research.ts";
 
 export const metadata: ToolMetadata = {
